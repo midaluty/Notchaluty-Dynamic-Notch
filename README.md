@@ -256,3 +256,7 @@ Software rendering also used less CPU for the same interactions, so it's the def
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+## Credits
+
+Built with help from [Claude Code](https://claude.com/claude-code).
