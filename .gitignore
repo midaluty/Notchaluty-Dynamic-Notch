@@ -1,0 +1,52 @@
+# ---- Build output (build.ps1 writes everything here; attach Notch.exe to a GitHub Release instead)
+bin/
+obj/
+*.exe
+*.exe.config
+*.pdb
+*.dll
+*.winmd
+
+# ---- Personal settings and data
+# notch.ini is created next to the exe on first run and holds your apps, reminders,
+# weather location, alarms and folders. Never commit it.
+notch.ini
+*.ini.bak
+# Notch's data folder is %LOCALAPPDATA%\NotchIsland (outside the repo), but just in case:
+calendar.json
+note-draft.txt
+error.log
+*.log
+# Note files written by the Notes tab, if a notes folder is ever pointed inside the repo
+NotchalutyNotes/
+
+# ---- Temp files
+*.tmp
+*.temp
+*~
+*.bak
+*.swp
+
+# ---- Editors / IDEs
+.vs/
+.vscode/
+.idea/
+*.suo
+*.user
+*.userprefs
+*.sln.docstates
+
+# ---- Claude Code local settings
+.claude/settings.local.json
+
+# ---- OS clutter
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+desktop.ini
+$RECYCLE.BIN/
+.DS_Store
+
+# ---- Release archives you make locally
+*.zip
+*.7z
