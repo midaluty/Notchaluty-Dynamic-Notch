@@ -46,9 +46,14 @@ namespace Notch.UI
         // Glass: a separate blur window sits just below the notch, matched to the surface while it changes shape.
         Glass backdrop;
         bool restackGlass;
-        readonly DispatcherTimer shapeTimer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(16) };
+        // Glass tracking (see OnShapeFrame).
+        struct BlurShape { public bool Empty; public int L, T, R, B, TopR, BotR; }
+        BlurShape shapePrev;
+        bool shapeHooked, hasPrev;
         int shapeQuiet;
-        string lastShape = "";
+        string placedShape = "";
+        readonly System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<DateTime, BlurShape>> shapeHistory = new System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<DateTime, BlurShape>>();
+        const int ShapeLagMs = 80;
         double PanelRadius { get { return Math.Round(26 * roundness); } }
         const int MorphMs = 380, FadeMs = 180;
         const double EdgeInset = 20, StatGap = 18; // hover row: distance from the notch's ends, and between items
@@ -243,11 +248,6 @@ namespace Notch.UI
             panelBody.SizeChanged += (s, e) => { if (e.HeightChanged) FitHeight(MorphMs); };
             // Glass: keep the blurred area matched to the surface as it morphs.
             body.SizeChanged += delegate { KickShape(); };
-            shapeTimer.Tick += delegate
-            {
-                if (UpdateShape()) shapeQuiet = 0;
-                else if (++shapeQuiet > 30) shapeTimer.Stop(); // settled for about half a second
-            };
 
             // ---- behaviour ----
             KeyDown += (s, e) => { if (e.Key == Key.Escape && state == State.Expanded) ClosePanel(); };
@@ -353,49 +353,138 @@ namespace Notch.UI
             if (glassOn)
             {
                 if (backdrop == null) backdrop = new Glass();
-                lastShape = "";
+                hasPrev = false;
+                placedShape = "";
                 restackGlass = true;
                 KickShape();
             }
             else if (backdrop != null)
             {
-                shapeTimer.Stop();
+                Unhook();
                 backdrop.Dispose();
                 backdrop = null;
-                lastShape = "";
+                placedShape = "";
             }
         }
 
-        /// <summary>The surface is (or is about to start) changing shape: track it for a moment.</summary>
-        void KickShape()
+        /// <summary>The surface may be changing shape or moving: follow it frame by frame until it settles.</summary>
+        void KickShape() { KickShape(true); }
+
+        /// <param name="moving">False when nothing moved (only re-stacking the blur below the notch).</param>
+        void KickShape(bool moving)
         {
-            if (!glassOn || hwnd == IntPtr.Zero) return;
+            if (!glassOn || hwnd == IntPtr.Zero || backdrop == null) return;
             shapeQuiet = 0;
-            UpdateShape();
-            if (!shapeTimer.IsEnabled) shapeTimer.Start();
+            if (!shapeHooked)
+            {
+                shapeHooked = true;
+                CompositionTarget.Rendering += OnShapeFrame;
+            }
         }
 
-        /// <summary>Fits the blur window to the surface (its place on screen and its rounded shape). True if it changed.</summary>
-        bool UpdateShape()
+        void Unhook()
         {
-            if (backdrop == null) return false;
+            if (!shapeHooked) return;
+            shapeHooked = false;
+            CompositionTarget.Rendering -= OnShapeFrame;
+        }
+
+        void HideBlur()
+        {
+            if (backdrop != null) backdrop.Hide();
+            placedShape = "";
+        }
+
+        /// <summary>
+        /// Once per drawn frame while the surface is changing: puts the blur under it. Windows moves
+        /// the blur windows a frame or two before the notch's own drawing shows, so following the
+        /// surface exactly made the blur run ahead of it. Instead, while it moves, the blur uses a
+        /// slightly smaller shape: what fits inside the last two frames and the next one (guessed
+        /// from how fast it's moving), so it never shows outside the surface. It uses coarser
+        /// corner steps while moving (fewer windows to move), and the exact shape once it settles.
+        /// Only runs while something changes; then it unhooks, so an idle notch costs nothing.
+        /// </summary>
+        void OnShapeFrame(object sender, EventArgs e)
+        {
+            if (backdrop == null) { Unhook(); return; }
+            BlurShape cur = MeasureShape();
+            if (cur.Empty)
+            {
+                hasPrev = false;
+                shapeHistory.Clear();
+                HideBlur();
+                if (++shapeQuiet > 20) Unhook();
+                return;
+            }
+            bool same = hasPrev && Same(cur, shapePrev);
+            shapeQuiet = same ? shapeQuiet + 1 : 0;
+            shapePrev = cur;
+            hasPrev = true;
+
+            // The notch's drawing reaches the screen well after its layout (measured: ~60 ms on
+            // this software-rendered window), while Windows moves the blur at once. So while it
+            // moves, the blur covers only what the surface has covered for the whole of the last
+            // ShapeLagMs, and what it will still cover ShapeLagMs ahead at its current speed.
+            DateTime now = DateTime.UtcNow;
+            shapeHistory.Add(new System.Collections.Generic.KeyValuePair<DateTime, BlurShape>(now, cur));
+            int drop = 0;
+            while (drop < shapeHistory.Count - 1 && (now - shapeHistory[drop + 1].Key).TotalMilliseconds >= ShapeLagMs) drop++;
+            if (drop > 0) shapeHistory.RemoveRange(0, drop);
+            BlurShape oldest = shapeHistory[0].Value;
+            BlurShape blur = cur;
+            bool settled = true;
+            foreach (System.Collections.Generic.KeyValuePair<DateTime, BlurShape> h in shapeHistory)
+            {
+                BlurShape s = h.Value;
+                if (!Same(s, cur)) settled = false;
+                blur.L = Math.Max(blur.L, s.L); blur.T = Math.Max(blur.T, s.T);
+                blur.R = Math.Min(blur.R, s.R); blur.B = Math.Min(blur.B, s.B);
+                blur.TopR = Math.Max(blur.TopR, s.TopR); blur.BotR = Math.Max(blur.BotR, s.BotR);
+            }
+            if (!settled)
+            {
+                // Ahead: where it will be if it keeps moving as it did over the history.
+                blur.L = Math.Max(blur.L, cur.L + (cur.L - oldest.L)); blur.T = Math.Max(blur.T, cur.T + (cur.T - oldest.T));
+                blur.R = Math.Min(blur.R, cur.R + (cur.R - oldest.R)); blur.B = Math.Min(blur.B, cur.B + (cur.B - oldest.B));
+            }
+            // History covering at least ShapeLagMs of standing still: the exact shape.
+            settled = settled && (now - shapeHistory[0].Key).TotalMilliseconds >= ShapeLagMs * 0.9;
+
+            string key = blur.L + "," + blur.T + "," + blur.R + "," + blur.B + "," + blur.TopR + "," + blur.BotR + (settled ? "" : "~");
+            if (blur.R - blur.L <= 0 || blur.B - blur.T <= 0) HideBlur();
+            else if (key != placedShape || restackGlass)
+            {
+                backdrop.Place(hwnd, blur.L, blur.T, blur.R - blur.L, blur.B - blur.T, blur.TopR, blur.BotR, true, !settled);
+                placedShape = key;
+                restackGlass = false;
+            }
+            if (shapeQuiet > 20 && settled) Unhook(); // still for about a third of a second
+        }
+
+        static bool Same(BlurShape a, BlurShape b)
+        {
+            return a.L == b.L && a.T == b.T && a.R == b.R && a.B == b.B && a.TopR == b.TopR && a.BotR == b.BotR;
+        }
+
+        /// <summary>The surface's place on screen (device pixels) and corner radii; Empty if it isn't showing.</summary>
+        BlurShape MeasureShape()
+        {
+            BlurShape none = new BlurShape { Empty = true };
             PresentationSource src = PresentationSource.FromVisual(this);
-            if (src == null || src.CompositionTarget == null || !IsVisible || !body.IsVisible) { lastShape = ""; backdrop.Hide(); return false; }
+            if (src == null || src.CompositionTarget == null || !IsVisible || !body.IsVisible) return none;
             Matrix m = src.CompositionTarget.TransformToDevice;
             Rect b = body.TransformToAncestor(this).TransformBounds(new Rect(0, 0, body.ActualWidth, body.ActualHeight));
             // Only the part inside the window (so nothing shows above the screen edge while it slides up).
             b.Intersect(new Rect(0, 0, ActualWidth, ActualHeight));
             Native.RECT win;
-            if (b.IsEmpty || !Native.GetWindowRect(hwnd, out win)) { lastShape = ""; backdrop.Hide(); return false; }
+            if (b.IsEmpty || b.Width < 1 || b.Height < 1 || !Native.GetWindowRect(hwnd, out win)) return none;
             CornerRadius cr = body.CornerRadius;
-            int l = Px(b.Left, m.M11), t = Px(b.Top, m.M22), r = Px(b.Right, m.M11), bt = Px(b.Bottom, m.M22);
-            int topR = Px(cr.TopLeft, m.M11), botR = Px(cr.BottomLeft, m.M11);
-            string key = (win.Left + l) + "," + (win.Top + t) + "," + (r - l) + "," + (bt - t) + "," + topR + "," + botR;
-            if (key == lastShape && !restackGlass) return false;
-            lastShape = key;
-            backdrop.Place(hwnd, win.Left + l, win.Top + t, r - l, bt - t, topR, botR, restackGlass);
-            restackGlass = false;
-            return true;
+            return new BlurShape
+            {
+                L = win.Left + Px(b.Left, m.M11), T = win.Top + Px(b.Top, m.M22),
+                R = win.Left + Px(b.Right, m.M11), B = win.Top + Px(b.Bottom, m.M22),
+                TopR = Px(cr.TopLeft, m.M11), BotR = Px(cr.BottomLeft, m.M11)
+            };
         }
 
         static int Px(double dip, double scale) { return (int)Math.Round(dip * scale); }
@@ -623,7 +712,7 @@ namespace Notch.UI
         {
             if (keepOnTop) EnsureZOrder();
             restackGlass = true;
-            KickShape();
+            KickShape(false); // nothing moved: keep the blur showing, just re-stack it
             CheckFullscreen();
             UpdateDesktop(false);
         }
@@ -667,7 +756,7 @@ namespace Notch.UI
                 hiddenForFullscreen = true;
                 if (state == State.Expanded) ClosePanel();
                 Visibility = Visibility.Hidden;
-                if (backdrop != null) { backdrop.Hide(); lastShape = ""; }
+                HideBlur();
             }
             else if (!fullscreen && hiddenForFullscreen)
             {
@@ -1463,6 +1552,7 @@ namespace Notch.UI
         protected override void OnClosed(EventArgs e)
         {
             if (winEventHook != IntPtr.Zero) Native.UnhookWinEvent(winEventHook);
+            Unhook();
             if (backdrop != null) backdrop.Dispose();
             base.OnClosed(e);
         }

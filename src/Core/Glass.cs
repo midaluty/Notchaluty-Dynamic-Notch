@@ -41,7 +41,7 @@ namespace Notch.Core
         const uint SWP_NOACTIVATE = 0x10, SWP_SHOWWINDOW = 0x40, SWP_HIDEWINDOW = 0x80, SWP_NOMOVE = 0x2, SWP_NOSIZE = 0x1, SWP_NOZORDER = 0x4;
         const int BLACK_BRUSH = 4;
         const string ClassName = "NotchGlassBackdrop";
-        const double StripPx = 2.5; // height of each corner strip (device pixels): smaller = smoother curve, more windows
+        const double StripPx = 2.5, CoarseStripPx = 6; // height of each corner step (device pixels): smaller = smoother curve, more windows to move
 
         [DllImport("user32.dll")] static extern int SetWindowCompositionAttribute(IntPtr hwnd, ref WindowCompositionAttributeData data);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern ushort RegisterClassEx(ref WNDCLASSEX c);
@@ -105,14 +105,14 @@ namespace Notch.Core
         /// Puts the blur under a rounded rectangle on screen (device pixels) with its own top and
         /// bottom corner radii, just below <paramref name="above"/> in the z-order. Empty hides it.
         /// </summary>
-        public void Place(IntPtr above, int x, int y, int w, int h, int topRadius, int bottomRadius, bool restack)
+        public void Place(IntPtr above, int x, int y, int w, int h, int topRadius, int bottomRadius, bool restack, bool coarse)
         {
             if (w <= 0 || h <= 0) { Hide(); return; }
-            string key = x + "," + y + "," + w + "," + h + "," + topRadius + "," + bottomRadius;
+            string key = x + "," + y + "," + w + "," + h + "," + topRadius + "," + bottomRadius + (coarse ? "~" : "");
             if (key == placed && !restack) return;
             placed = key;
 
-            List<Strip> strips = Shape(w, h, Math.Min(topRadius, Math.Min(w, h) / 2), Math.Min(bottomRadius, Math.Min(w, h) / 2));
+            List<Strip> strips = Shape(w, h, Math.Min(topRadius, Math.Min(w, h) / 2), Math.Min(bottomRadius, Math.Min(w, h) / 2), coarse ? CoarseStripPx : StripPx);
             while (windows.Count < strips.Count)
             {
                 IntPtr nw = NewWindow();
@@ -152,22 +152,22 @@ namespace Notch.Core
         /// bands. The windows overlap, wider ones on top, so each shows only its own step. The
         /// list is in z-order, top first.
         /// </remarks>
-        static List<Strip> Shape(int w, int h, int topR, int botR)
+        static List<Strip> Shape(int w, int h, int topR, int botR, double step)
         {
             List<Strip> list = new List<Strip>();
             int midTop = topR, midBottom = h - botR;
             if (midBottom > midTop) list.Add(new Strip { X = 0, Y = midTop, W = w, H = midBottom - midTop });
             // Bottom corners: steps from the middle down, widest (highest) first.
-            AddCorner(list, w, midBottom, botR, false, midTop);
+            AddCorner(list, w, midBottom, botR, false, midTop, step);
             // Top corners: steps from the middle up, widest (lowest) first.
-            AddCorner(list, w, 0, topR, true, midBottom);
+            AddCorner(list, w, 0, topR, true, midBottom, step);
             return list;
         }
 
-        static void AddCorner(List<Strip> list, int w, int top, int r, bool upper, int reach)
+        static void AddCorner(List<Strip> list, int w, int top, int r, bool upper, int reach, double step)
         {
             if (r <= 0) return;
-            int n = Math.Max(1, (int)Math.Ceiling(r / StripPx));
+            int n = Math.Max(1, (int)Math.Ceiling(r / step));
             for (int k = 0; k < n; k++)
             {
                 int i = upper ? n - 1 - k : k; // nearest the middle first
