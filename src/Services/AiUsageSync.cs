@@ -57,8 +57,8 @@ namespace Notch.Services
             try
             {
                 // Only sync the ones switched on in Settings > AI Usage: a hidden one's sign-in isn't read or sent anywhere.
-                if (Core.Settings.GetBool("AIUsage", "ShowClaude", true)) Copy(await Task.Run(() => FetchClaude()), Claude);
-                if (Core.Settings.GetBool("AIUsage", "ShowChatGPT", true)) Copy(await Task.Run(() => FetchChatGpt()), ChatGpt);
+                if (Core.Settings.GetBool("AIUsage", "ShowClaude", false)) Copy(await Task.Run(() => FetchClaude()), Claude);
+                if (Core.Settings.GetBool("AIUsage", "ShowChatGPT", false)) Copy(await Task.Run(() => FetchChatGpt()), ChatGpt);
             }
             catch (Exception e) { Program.Log(e); }
             finally { busy = false; }

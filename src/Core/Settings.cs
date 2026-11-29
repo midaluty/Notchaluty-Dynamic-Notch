@@ -155,6 +155,12 @@ namespace Notch.Core
 "Widget1=reminders\r\n" +
 "Widget2=aiusage\r\n" +
 "\r\n" +
+"[AIUsage]\r\n" +
+"; The Home tab's AI Usage widget. Off by default: when on, Notch reads that app's existing sign-in\r\n" +
+"; (Claude Code: %USERPROFILE%\\.claude, Codex: %USERPROFILE%\\.codex) and asks only its own service for usage.\r\n" +
+"ShowClaude=0\r\n" +
+"ShowChatGPT=0\r\n" +
+"\r\n" +
 "[Reminders]\r\n" +
 "; Set from the Home tab's Reminders widget (Item1..Item40)\r\n" +
 "\r\n" +

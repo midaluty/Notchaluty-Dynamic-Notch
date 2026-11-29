@@ -115,7 +115,7 @@ Click the notch, then the **gear**. Settings are grouped like iOS Settings, and 
 - **Weather:** location, °C or °F (also used for the GPU temperature in System stats), and how often it refreshes (15 min, 30 min, 1 hr).
 - **Notes:** the folder the Notes tab saves into (default `Documents\NotchalutyNotes`). **Choose...** picks any folder, for example an Obsidian vault.
 - **Quick chat:** the ChatGPT and Claude shortcuts.
-- **AI Usage:** show or hide Claude and ChatGPT on Home, and how often it syncs while Home is open (1–10 min).
+- **AI Usage:** turn Claude and ChatGPT on or off on Home (both off by default), and how often it syncs while Home is open (1–10 min).
 
 Everything else is in `bin\notch.ini` (or `%LOCALAPPDATA%\NotchIsland\notch.ini` if the exe's folder can't be written to, e.g. under Program Files). It's created with comments on first run and opens from the **Edit notch.ini** button. After editing, press **Reload**. A few options (such as `Rendering`) need a restart.
 
@@ -214,6 +214,8 @@ The notch can't confirm that the other app reacted to its shortcut, for example 
 
 ### AI Usage sync
 
+**Off by default.** Turn on **Claude** and/or **ChatGPT** in gear > **AI Usage** to use it. Until then, Notch never reads either app's sign-in.
+
 The figures come from the sign-ins of apps already on this PC (no keys to enter):
 
 - **Claude:** Claude Code's sign-in (`%USERPROFILE%\.claude\.credentials.json`), asking Anthropic for the same 5-hour and weekly usage Claude Code's `/usage` shows. It shows **Sign in to Claude Code to sync** until you've signed in to the Claude Code command-line tool on this PC (the Claude desktop app keeps its own sign-in private).
@@ -221,7 +223,7 @@ The figures come from the sign-ins of apps already on this PC (no keys to enter)
 
 Notch only reads these sign-ins and never refreshes or changes them, so it can't sign either app out. When one expires the widget says **Sign-in expired: open … once to refresh it**. Neither service documents these usage figures, so they may stop working if Claude or ChatGPT change them; the widget then shows a short message rather than guessing. It syncs only while the Home tab is open: when you open it (at most once a minute) and every 2 minutes after.
 
-**Privacy:** the sign-in tokens are only ever sent to the service they belong to (Claude's to `api.anthropic.com`, Codex's to `chatgpt.com`), only to read usage figures, and are never saved, logged or sent anywhere else. Turning **Claude** or **ChatGPT** off in gear > **AI Usage** stops Notch from reading that sign-in at all. To turn the feature off completely, switch both off, or pick another widget (Quick reminders or Timer) for that Home slot.
+**Privacy:** the sign-in tokens are only ever sent to the service they belong to (Claude's to `api.anthropic.com`, Codex's to `chatgpt.com`), only to read usage figures, and are never saved, logged or sent anywhere else. A service that's switched off in gear > **AI Usage** (the default) is never read or contacted.
 
 ### Calendar storage
 

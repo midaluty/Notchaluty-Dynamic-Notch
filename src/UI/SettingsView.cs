@@ -150,8 +150,8 @@ namespace Notch.UI
 
             // ---- AI Usage (Home widget)
             p.Children.Add(Group("AI Usage",
-                SettingRow(Ui.Logo(Ui.ClaudeSpark(), 14, Ui.Text), "Claude", "Show Claude's usage on Home", showClaude),
-                SettingRow(Ui.Logo(Ui.ChatGPTLogo, 13, Ui.Text, "G"), "ChatGPT", "Show ChatGPT's usage on Home", showChatGpt),
+                SettingRow(Ui.Logo(Ui.ClaudeSpark(), 14, Ui.Text), "Claude", "Uses Claude Code's sign-in (off by default)", showClaude),
+                SettingRow(Ui.Logo(Ui.ChatGPTLogo, 13, Ui.Text, "G"), "ChatGPT", "Uses the Codex app's sign-in (off by default)", showChatGpt),
                 SettingRow("\uE72C", "Refresh", "How often usage is synced while Home is open", aiEvery)));
             showClaude.Changed += delegate { if (!loading) Settings.Set("AIUsage", "ShowClaude", showClaude.On ? "1" : "0"); };
             showChatGpt.Changed += delegate { if (!loading) Settings.Set("AIUsage", "ShowChatGPT", showChatGpt.On ? "1" : "0"); };
@@ -206,8 +206,8 @@ namespace Notch.UI
             units.Select(Settings.Get("Weather", "Units", "C").ToUpperInvariant() == "F" ? "°F" : "°C");
             int every = Settings.GetInt("Weather", "RefreshMinutes", 30);
             weatherEvery.Select(every <= 15 ? "15 min" : every >= 60 ? "1 hr" : "30 min");
-            showClaude.Set(Settings.GetBool("AIUsage", "ShowClaude", true));
-            showChatGpt.Set(Settings.GetBool("AIUsage", "ShowChatGPT", true));
+            showClaude.Set(Settings.GetBool("AIUsage", "ShowClaude", false));
+            showChatGpt.Set(Settings.GetBool("AIUsage", "ShowChatGPT", false));
             int ai = Settings.GetInt("AIUsage", "RefreshMinutes", 2);
             aiEvery.Select(ai <= 1 ? "1 min" : ai <= 2 ? "2 min" : ai <= 5 ? "5 min" : "10 min");
             UpdateOnTop();

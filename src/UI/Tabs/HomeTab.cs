@@ -601,7 +601,7 @@ namespace Notch.UI.Tabs
         /// <summary>The rows for the AIs that are switched on in Settings > AI Usage.</summary>
         void BuildRows()
         {
-            bool claude = Core.Settings.GetBool("AIUsage", "ShowClaude", true), gpt = Core.Settings.GetBool("AIUsage", "ShowChatGPT", true);
+            bool claude = Core.Settings.GetBool("AIUsage", "ShowClaude", false), gpt = Core.Settings.GetBool("AIUsage", "ShowChatGPT", false);
             string key = claude + "|" + gpt;
             if (key == shownRows) return;
             shownRows = key;
@@ -614,7 +614,7 @@ namespace Notch.UI.Tabs
                 if (claude) g.Margin = new Thickness(0, 10, 0, 0);
                 rows.Children.Add(g);
             }
-            if (!claude && !gpt) rows.Children.Add(Faint("Turn on Claude or ChatGPT in Settings"));
+            if (!claude && !gpt) rows.Children.Add(Faint("Off: turn on Claude or ChatGPT in Settings > AI Usage"));
         }
 
         public override void Shown()
