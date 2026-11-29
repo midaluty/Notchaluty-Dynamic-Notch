@@ -1,4 +1,35 @@
-# Notch
+<div align="center">
+
+# Notchaluty
+
+**A Dynamic Island-style notch for Windows 11.**<br>
+Music, apps, calendar, timers, notes, file drop and live system stats, all in one black notch at the top of your screen.
+
+<img src="docs/screenshots/hero.gif" width="560" alt="Notchaluty: hovering the notch, opening the panel and switching between Home, Music, Calendar and System stats">
+
+[**Download**](../../releases/latest) · [Features](#using-it) · [Customise](#customise-it)
+
+![Windows 11](https://img.shields.io/badge/Windows-11-0078D4?logo=windows11&logoColor=white)
+![.NET Framework 4.8](https://img.shields.io/badge/.NET_Framework-4.8-512BD4)
+![License: MIT](https://img.shields.io/badge/License-MIT-green)
+![~12 MB RAM](https://img.shields.io/badge/RAM-~12_MB_idle-black)
+
+</div>
+
+| Idle & hover | Music | Calendar |
+|:---:|:---:|:---:|
+| <img src="docs/screenshots/idle-hover.png" width="260" alt="The notch idle and on hover"> | <img src="docs/screenshots/music.png" width="260" alt="Music tab with Colour from album art on"> | <img src="docs/screenshots/calendar.png" width="260" alt="Calendar tab"> |
+| **Clock** | **System stats** | **Apps** |
+| <img src="docs/screenshots/clock.png" width="260" alt="Clock tab timer"> | <img src="docs/screenshots/stats.png" width="260" alt="System stats tab"> | <img src="docs/screenshots/apps.png" width="260" alt="Apps tab, empty on first run"> |
+
+## Why Notchaluty?
+
+- **Featherweight:** ~0% CPU and ~12 MB of RAM at idle. It only does work while you're using it.
+- **Nothing to install:** a single exe that runs on the .NET Framework already in Windows.
+- **Gets out of your way:** it hides while apps are full screen and slides up out of view while you work.
+- **Private by design:** everything is stored on your PC, and the clipboard history is never written to disk.
+
+## About
 
 A small "island" notch centred at the top of your screen for Windows 11.
 
