@@ -80,6 +80,8 @@ To close it, click the notch, then the **gear**, then **Quit Notch** (bottom rig
   - Volume: drag the slider. Click the speaker icon to mute.
   - Brightness: drag the slider.
 - **Music:** shows what's playing in Spotify, Apple Music, a browser, or any player that appears in Windows' media controls, laid out like iOS: cover, title, artist and live bars; a thin progress bar with time elapsed and remaining (drag it to seek, if the player allows it); shuffle, previous, play/pause and next. There's no favourite star: Windows doesn't let apps "like" a song.
+- **Lyrics:** when the song has lyrics, a lyrics button (a speech bubble) shows on the right of the Music tab's controls, and on Home's player. Click it and the panel widens to show them beside the player. Time-synced lyrics highlight the line being sung and scroll with the song; click a line to jump there, or scroll with the mouse wheel (it follows the song again a few seconds later). Lyrics without times scroll by hand.
+  Spotify and Apple Music don't share their lyrics with other apps (Windows' media controls only carry the title, artist, album and length), so songs are looked up on [LRCLIB](https://lrclib.net), a free, open lyrics database with no account. Only the title, artist, album and length are sent, only while the Music tab or Home is open, and results are kept in memory. Turn it off in gear > **Music in the notch** > **Lyrics** (`[Music] Lyrics=0`).
 - **Apps:** your own app shortcuts in a grid (five across) with their real Windows icons. It starts empty.
   - **Add:** the grey **+** shows your installed apps right in the panel (the Start menu's All apps list), with a search box. Click an app to add it (a tick shows it's in); click again to take it off. Enter adds the first match; **×** or Esc goes back to the grid.
   - **Anything else** (a specific `.exe` or a shortcut): drag it onto the notch. Drags made up only of `.exe` files or shortcuts open the Apps tab and are added there; everything else still goes to Files. An `.exe` is named from its description (e.g. Notepad), a shortcut by its own name.
@@ -109,9 +111,11 @@ To close it, click the notch, then the **gear**, then **Quit Notch** (bottom rig
 Click the notch, then the **gear**. Settings are grouped like iOS Settings, and changes apply straight away (no Save button): switches when you flip them, sliders as you drag, the location when you press Enter, shortcuts as you press them. The list scrolls.
 
 - **General:** Start with Windows, Auto-hide, Always on top (shown on and fixed while Auto-hide is on, since auto-hide keeps the notch on top anyway), Animations (Auto / On / Off) and **Clock** (24-hour or 12-hour; 12-hour shows 2:05 in the notch and 2:05 PM elsewhere).
-- **Appearance:** **Roundness** of the notch's and panel's corners, and **Opacity** of the black surface (40–100%), previewed while you drag.
+- **Appearance:** **Style**: **Black** (flat #000000), **Graphite** (a soft dark grey) or **Glass** (a see-through tint over the blurred desktop: Windows blurs what's behind the notch, limited to its shape). **Roundness** of the notch's and panel's corners and **Opacity** of the surface (40–100%), previewed while you drag. **Edge highlight**: a thin light rim (on by default with Glass). **Floating**: a small gap above the notch, so it sits like an island instead of hanging from the screen edge.
+- **Idle notch:** **Size** (Small, Medium, Large) and **Show the time**: off leaves a plain, empty pill (the cover and bars still show while music plays).
 - **Hover row:** what each of the four spots shows (two each side of the time): CPU, RAM, Battery, Weather, Date or nothing. Picking something another spot shows swaps them.
 - **Music in the notch:** the album cover, the audio bars (turning both off hides music in the notch), and **Colour from album art**: the bars are shaded in the cover's main colour (lighter at the top, deeper at the bottom), and the Music tab's panel fades from black into that colour at the bottom.
+- **Lyrics** (in Music in the notch): on by default. See **Lyrics** under [Using it](#using-it).
 - **Weather:** location, °C or °F (also used for the GPU temperature in System stats), and how often it refreshes (15 min, 30 min, 1 hr).
 - **Notes:** the folder the Notes tab saves into (default `Documents\NotchalutyNotes`). **Choose...** picks any folder, for example an Obsidian vault.
 - **Quick chat:** the ChatGPT and Claude shortcuts.
@@ -140,6 +144,12 @@ MusicBars=1          ; audio bars in the notch
 MusicBarsTint=0      ; colour from album art: shaded bars, and the Music tab's fade
 Font=SF Pro Display, SF Pro Text, SF UI Display, SF UI Text, Inter, Segoe UI Variable Display, Segoe UI   ; first installed font wins (restart Notch after changing)
 Rendering=Software   ; or GPU (see "Resource use")
+Style=Black          ; Black, Graphite or Glass
+EdgeHighlight=0      ; thin light rim (on by default with Glass)
+IdleClock=1          ; 0 = no time while idle (a plain pill)
+
+[Music]
+Lyrics=1             ; lyrics button (looks songs up on lrclib.net)
 
 [Weather]
 Location=            ; e.g. London, or Paris, France
@@ -191,7 +201,9 @@ Every reading below comes from a supported Windows API or a documented service. 
 | Airplane mode | `Windows.Devices.Radios`: switches every radio Windows lets apps control (Wi-Fi, Bluetooth, mobile broadband) off together, and turns the ones that were on back on. Windows' own airplane-mode switch has no app API. | The tile shows **On** only when every radio really reports Off. If Windows refuses to switch one, a message names it and offers Settings. Quick Settings may still show its own airplane switch as off. |
 | Night light | No supported API to read or switch it. The only way is an undocumented registry value, which the notch deliberately doesn't change. | The tile says **No app access · Settings** and opens Settings > Night light |
 | Music | `Windows.Media.Control` (Global System Media Transport Controls): events, plus a check every 4 s (Windows doesn't always send the events, so a song, play/pause or a newly opened player could otherwise be missed) | "Nothing playing". Missing details show as "Unknown title/artist" and "Duration unavailable". |
-| Shuffle | Windows media sessions | A small dot under the icon while shuffle is on; dimmed if the player doesn't support it. There's no queue or lyrics button: Windows doesn't share either with other apps. |
+| Shuffle | Windows media sessions | A small dot under the icon while shuffle is on; dimmed if the player doesn't support it. There's no queue button: Windows doesn't share the queue with other apps. |
+| Lyrics | [LRCLIB](https://lrclib.net) (title, artist, album and length), since players don't share their own lyrics | The button stays hidden. With the lyrics open: "No lyrics for this song", or "Lyrics are offline" (tried again after 30 s) |
+| Glass blur | `SetWindowCompositionAttribute` (blur behind), limited to the notch's shape with a window region | A see-through tint without blur |
 
 ### Weather setup
 

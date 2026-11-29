@@ -51,6 +51,8 @@ namespace Notch.UI.Tabs
             Grid left = new Grid();
             left.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             left.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            music.Host = Host;
+            music.LyricsInline = false; // its lyrics button opens the Music tab with the lyrics showing
             FrameworkElement player = music.Build();
             player.Width = 448;
             left.Children.Add(new Border

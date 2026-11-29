@@ -39,6 +39,16 @@ namespace Notch.UI
         double screenWidth = 1536;
         const double EdgeMargin = 12, Ear = 10, PanelPadding = 16;
         double roundness = 1; // notch.ini [Notch] Roundness, 0-100 %
+        // Settings > Appearance: surface style (Black, Graphite, Glass), the thin edge highlight,
+        // and whether the time shows while the notch is idle.
+        string style = "Black";
+        bool glassOn, edgeOn, idleClock = true;
+        // Glass: a separate blur window sits just below the notch, matched to the surface while it changes shape.
+        Glass backdrop;
+        bool restackGlass;
+        readonly DispatcherTimer shapeTimer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(16) };
+        int shapeQuiet;
+        string lastShape = "";
         double PanelRadius { get { return Math.Round(26 * roundness); } }
         const int MorphMs = 380, FadeMs = 180;
         const double EdgeInset = 20, StatGap = 18; // hover row: distance from the notch's ends, and between items
@@ -231,6 +241,13 @@ namespace Notch.UI
             // The panel follows its content: switching tabs, adding a calendar item or showing a
             // message resizes the surface smoothly.
             panelBody.SizeChanged += (s, e) => { if (e.HeightChanged) FitHeight(MorphMs); };
+            // Glass: keep the blurred area matched to the surface as it morphs.
+            body.SizeChanged += delegate { KickShape(); };
+            shapeTimer.Tick += delegate
+            {
+                if (UpdateShape()) shapeQuiet = 0;
+                else if (++shapeQuiet > 30) shapeTimer.Stop(); // settled for about half a second
+            };
 
             // ---- behaviour ----
             KeyDown += (s, e) => { if (e.Key == Key.Escape && state == State.Expanded) ClosePanel(); };
@@ -289,11 +306,13 @@ namespace Notch.UI
             keepOnTop = Settings.GetBool("Notch", "AlwaysOnTop", true) || autoHide;
             Topmost = keepOnTop;
             hideInFullscreen = Settings.GetBool("Notch", "HideInFullscreen", true);
-            Brush fill = Ui.Surface(Settings.GetInt("Notch", "Opacity", 100));
-            body.Background = fill;
-            leftEar.Fill = rightEar.Fill = fill;
-            // Ears only make sense when the surface touches the screen edge.
-            leftEar.Visibility = rightEar.Visibility = offsetY > 0 ? Visibility.Collapsed : Visibility.Visible;
+            style = Settings.Get("Notch", "Style", "Black");
+            glassOn = style.Equals("Glass", StringComparison.OrdinalIgnoreCase);
+            edgeOn = Settings.GetBool("Notch", "EdgeHighlight", glassOn);
+            idleClock = Settings.GetBool("Notch", "IdleClock", true);
+            ApplySurface(Settings.GetInt("Notch", "Opacity", 100));
+            // Ears only make sense when the surface touches the screen edge (and not on glass, which floats like a pill).
+            leftEar.Visibility = rightEar.Visibility = offsetY > 0 || glassOn ? Visibility.Collapsed : Visibility.Visible;
             shape.Margin = new Thickness(0, offsetY, 0, 0);
             topRow.Height = notchHeight;
             timeLayer.Height = notchHeight;
@@ -311,18 +330,84 @@ namespace Notch.UI
             if (musicBars != null) UpdateMusic(false);
             ApplyMotionSetting();
             UpdateClock();
+            Ui.Animate(timeText, OpacityProperty, alertTimer.IsEnabled || (state == State.Idle && !idleClock) ? 0 : 1, 0);
             if (hwnd != IntPtr.Zero) { EnsureZOrder(); Reposition(); SetupFullscreenHook(); }
+            UpdateGlass();
         }
+
+        /// <summary>The surface fill and edge highlight for the current style at an opacity (0-100).</summary>
+        void ApplySurface(int opacity)
+        {
+            Brush fill = Ui.SurfaceFor(style, opacity);
+            body.Background = fill;
+            leftEar.Fill = rightEar.Fill = fill;
+            body.BorderBrush = edgeOn ? Ui.EdgeHighlight : null;
+            // No line along the top where the notch meets the screen edge.
+            body.BorderThickness = edgeOn ? new Thickness(1, offsetY > 0 || glassOn ? 1 : 0, 1, 1) : new Thickness(0);
+        }
+
+        /// <summary>Glass style: Windows blurs what's behind the notch (only within its shape).</summary>
+        void UpdateGlass()
+        {
+            if (hwnd == IntPtr.Zero) return;
+            if (glassOn)
+            {
+                if (backdrop == null) backdrop = new Glass();
+                lastShape = "";
+                restackGlass = true;
+                KickShape();
+            }
+            else if (backdrop != null)
+            {
+                shapeTimer.Stop();
+                backdrop.Dispose();
+                backdrop = null;
+                lastShape = "";
+            }
+        }
+
+        /// <summary>The surface is (or is about to start) changing shape: track it for a moment.</summary>
+        void KickShape()
+        {
+            if (!glassOn || hwnd == IntPtr.Zero) return;
+            shapeQuiet = 0;
+            UpdateShape();
+            if (!shapeTimer.IsEnabled) shapeTimer.Start();
+        }
+
+        /// <summary>Fits the blur window to the surface (its place on screen and its rounded shape). True if it changed.</summary>
+        bool UpdateShape()
+        {
+            if (backdrop == null) return false;
+            PresentationSource src = PresentationSource.FromVisual(this);
+            if (src == null || src.CompositionTarget == null || !IsVisible || !body.IsVisible) { lastShape = ""; backdrop.Hide(); return false; }
+            Matrix m = src.CompositionTarget.TransformToDevice;
+            Rect b = body.TransformToAncestor(this).TransformBounds(new Rect(0, 0, body.ActualWidth, body.ActualHeight));
+            // Only the part inside the window (so nothing shows above the screen edge while it slides up).
+            b.Intersect(new Rect(0, 0, ActualWidth, ActualHeight));
+            Native.RECT win;
+            if (b.IsEmpty || !Native.GetWindowRect(hwnd, out win)) { lastShape = ""; backdrop.Hide(); return false; }
+            CornerRadius cr = body.CornerRadius;
+            int l = Px(b.Left, m.M11), t = Px(b.Top, m.M22), r = Px(b.Right, m.M11), bt = Px(b.Bottom, m.M22);
+            int topR = Px(cr.TopLeft, m.M11), botR = Px(cr.BottomLeft, m.M11);
+            string key = (win.Left + l) + "," + (win.Top + t) + "," + (r - l) + "," + (bt - t) + "," + topR + "," + botR;
+            if (key == lastShape && !restackGlass) return false;
+            lastShape = key;
+            backdrop.Place(hwnd, win.Left + l, win.Top + t, r - l, bt - t, topR, botR, restackGlass);
+            restackGlass = false;
+            return true;
+        }
+
+        static int Px(double dip, double scale) { return (int)Math.Round(dip * scale); }
 
         /// <summary>A quick preview while a Settings slider is dragged: opacity (0-100) and roundness (0-100).</summary>
         public void PreviewLook(int opacity, int roundnessPercent)
         {
-            Brush fill = Ui.Surface(opacity);
-            body.Background = fill;
-            leftEar.Fill = rightEar.Fill = fill;
+            ApplySurface(opacity);
             roundness = Math.Max(0, Math.Min(100, roundnessPercent)) / 100.0;
             Ui.Morph(this, SurfaceRadiusProperty, state == State.Expanded ? PanelRadius : NotchRadius, 0);
             ApplyRadius();
+            KickShape();
         }
 
         void ApplyRadius()
@@ -350,6 +435,7 @@ namespace Notch.UI
             EnsureZOrder();
             Reposition();
             SetupFullscreenHook();
+            UpdateGlass();
             ClipboardHistory.Start(hwnd, Dispatcher); // recent copies for the Notes tab (memory only)
         }
 
@@ -387,7 +473,7 @@ namespace Notch.UI
                 alertRow.Width = hoverWidth;
 
                 double widest = Math.Max(panelWidth, Math.Min(max, hoverWidth + MusicHoverExtra));
-                foreach (PanelTab t in tabs) widest = Math.Max(widest, WidthFor(t.PreferredWidth));
+                foreach (PanelTab t in tabs) widest = Math.Max(widest, WidthFor(t.MaxPreferredWidth));
                 if (currentView != null) currentView.Width = ViewWidth(currentView);
                 MorphWidth(TargetWidth(), 0);
 
@@ -446,6 +532,33 @@ namespace Notch.UI
 
         double ViewWidth(FrameworkElement view) { return PanelWidthFor(view) - 2 * PanelPadding; }
 
+        /// <summary>The standard panel width right now (tabs that widen themselves add to this).</summary>
+        public double StandardPanelWidth { get { return WidthFor(0); } }
+
+        /// <summary>The widest the standard panel width gets (while music shows), for sizing the window.</summary>
+        public double WidestStandardPanelWidth
+        {
+            get { return Math.Min(screenWidth - 2 * (EdgeMargin + Ear), Math.Max(panelWidth, hoverWidth + MusicHoverExtra)); }
+        }
+
+        /// <summary>A tab changed the width it wants (e.g. Music opened its lyrics): morph the panel to fit.</summary>
+        public void TabWidthChanged(PanelTab tab)
+        {
+            int i = Array.IndexOf(tabs, tab);
+            if (i < 0 || tabViews[i] == null || tabViews[i] != currentView) return;
+            currentView.Width = ViewWidth(currentView);
+            if (state == State.Expanded) MorphWidth(TargetWidth(), MorphMs);
+        }
+
+        /// <summary>Opens the Music tab with its lyrics showing (Home's lyrics button).</summary>
+        public void OpenMusicLyrics()
+        {
+            Tabs.MusicTab m = Array.Find(tabs, t => t is Tabs.MusicTab) as Tabs.MusicTab;
+            if (m == null) return;
+            m.SetLyricsOpen(true);
+            OpenTab(typeof(Tabs.MusicTab));
+        }
+
         /// <summary>
         /// Morphs the surface to a width. The stats row follows it when the panel is wider than the
         /// hover bar (e.g. Calendar), so CPU / RAM and battery / weather stay near the ends; it never
@@ -453,6 +566,7 @@ namespace Notch.UI
         /// </summary>
         void MorphWidth(double width, int ms)
         {
+            KickShape();
             Ui.Morph(shape, WidthProperty, width, ms);
             Ui.Morph(hoverRow, WidthProperty, Math.Max(HoverTargetWidth, width), ms);
             PlaceMusic(width, ms);
@@ -508,6 +622,8 @@ namespace Notch.UI
         void OnForegroundChanged()
         {
             if (keepOnTop) EnsureZOrder();
+            restackGlass = true;
+            KickShape();
             CheckFullscreen();
             UpdateDesktop(false);
         }
@@ -536,6 +652,7 @@ namespace Notch.UI
             revealStrip.IsHitTestVisible = true;
             Ui.Animate(islandShift, TranslateTransform.YProperty, want ? -(offsetY + notchHeight + 4) : 0, instant ? 0 : MorphMs - 80);
             UpdateMusicLive();
+            KickShape();
         }
 
         /// <summary>Hide while a full-screen app, game, video or presentation is in front (only checked when the foreground window changes).</summary>
@@ -550,11 +667,14 @@ namespace Notch.UI
                 hiddenForFullscreen = true;
                 if (state == State.Expanded) ClosePanel();
                 Visibility = Visibility.Hidden;
+                if (backdrop != null) { backdrop.Hide(); lastShape = ""; }
             }
             else if (!fullscreen && hiddenForFullscreen)
             {
                 hiddenForFullscreen = false;
                 Visibility = Visibility.Visible;
+                restackGlass = true;
+                KickShape();
             }
             UpdateMusicLive();
         }
@@ -571,7 +691,7 @@ namespace Notch.UI
 
             bool wide = s != State.Idle;
             bool alerting = alertTimer.IsEnabled;
-            Ui.Animate(timeText, OpacityProperty, alerting ? 0 : 1, fade);
+            Ui.Animate(timeText, OpacityProperty, alerting || (s == State.Idle && !idleClock) ? 0 : 1, fade);
             Ui.Animate(hoverRow, OpacityProperty, wide && !alerting ? 1 : 0, instant ? 0 : wide ? fade + 60 : fade - 60);
             hoverRow.IsHitTestVisible = wide;
             Ui.Animate(musicLayer, OpacityProperty, showMusic && !alerting ? 1 : 0, fade);
@@ -589,6 +709,8 @@ namespace Notch.UI
             UpdateRetract(instant);
             SyncMusicHandoff(!instant);
             UpdateArtFade();
+            restackGlass = true; // opening the panel brings the notch to the front: keep the blur right below it
+            KickShape();
         }
 
         void OpenPanel(bool instant)
@@ -1341,6 +1463,7 @@ namespace Notch.UI
         protected override void OnClosed(EventArgs e)
         {
             if (winEventHook != IntPtr.Zero) Native.UnhookWinEvent(winEventHook);
+            if (backdrop != null) backdrop.Dispose();
             base.OnClosed(e);
         }
     }

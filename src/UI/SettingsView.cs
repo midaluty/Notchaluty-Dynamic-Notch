@@ -32,6 +32,10 @@ namespace Notch.UI
         readonly Segmented animations = new Segmented("Auto", "On", "Off");
         readonly Segmented clock = new Segmented("24-hour", "12-hour");
         readonly Slider roundness = new Slider(), opacity = new Slider();
+        readonly Segmented surfaceStyle = new Segmented("Black", "Graphite", "Glass");
+        readonly Segmented idleSize = new Segmented("Small", "Medium", "Large");
+        readonly Switch edge = new Switch(), floating = new Switch(), idleClock = new Switch(), lyrics = new Switch();
+        static readonly double[] IdleWidths = { 0.09, 0.125, 0.16 };
         readonly Pressable[] hoverSpots = new Pressable[4];
         readonly Switch musicCover = new Switch(), musicBars = new Switch(), musicTint = new Switch();
         readonly Segmented units = new Segmented("°C", "°F"), weatherEvery = new Segmented("15 min", "30 min", "1 hr");
@@ -67,8 +71,33 @@ namespace Notch.UI
 
             // ---- Appearance
             p.Children.Add(Group("Appearance",
+                SettingRow("\uE790", "Style", "Glass blurs what's behind the notch", surfaceStyle),
                 SettingRow("\uE91F", "Roundness", "How rounded the notch and panel corners are", roundness),
-                SettingRow("\uE793", "Opacity", "How see-through the black surface is", opacity)));
+                SettingRow("\uE793", "Opacity", "How see-through the surface is", opacity),
+                SettingRow("\uE81E", "Edge highlight", "A thin light rim around the notch", edge),
+                SettingRow("\uE8A0", "Floating", "A small gap above the notch, like an island", floating)));
+            p.Children.Add(Group("Idle notch",
+                SettingRow("\uE740", "Size", "How wide the notch is while idle", idleSize),
+                SettingRow("\uE823", "Show the time", "Off leaves a plain, empty pill", idleClock)));
+            surfaceStyle.Changed += delegate
+            {
+                if (loading) return;
+                Settings.Set("Notch", "Style", surfaceStyle.Value);
+                // Glass looks best with its rim; the others start without one (either can be changed after).
+                Settings.Set("Notch", "EdgeHighlight", surfaceStyle.Value == "Glass" ? "1" : "0");
+                edge.Set(surfaceStyle.Value == "Glass");
+                host.ApplySettings();
+            };
+            edge.Changed += delegate { if (!loading) { Settings.Set("Notch", "EdgeHighlight", edge.On ? "1" : "0"); host.ApplySettings(); } };
+            floating.Changed += delegate { if (!loading) { Settings.Set("Notch", "OffsetY", floating.On ? "8" : "0"); host.ApplySettings(); } };
+            idleClock.Changed += delegate { if (!loading) { Settings.Set("Notch", "IdleClock", idleClock.On ? "1" : "0"); host.ApplySettings(); } };
+            idleSize.Changed += delegate
+            {
+                if (loading) return;
+                int i = Array.IndexOf(new[] { "Small", "Medium", "Large" }, idleSize.Value);
+                Settings.Set("Notch", "IdleWidth", IdleWidths[Math.Max(0, i)].ToString(System.Globalization.CultureInfo.InvariantCulture));
+                host.ApplySettings();
+            };
             roundness.Changed += delegate { LookChanged(); };
             opacity.Changed += delegate { LookChanged(); };
             clock.Changed += delegate { if (loading) return; Settings.Set("Notch", "TimeFormat", clock.Value == "12-hour" ? "h:mm" : "HH:mm"); host.ApplySettings(); };
@@ -92,7 +121,14 @@ namespace Notch.UI
             p.Children.Add(Group("Music in the notch",
                 SettingRow("\uE93C", "Album cover", "Left of the time while music plays", musicCover),
                 SettingRow("\uE8D6", "Audio bars", "Right of the time, moving with the sound", musicBars),
-                SettingRow("\uE790", "Colour from album art", "Shaded bars, and the Music tab fades into the cover's colour", musicTint)));
+                SettingRow("\uE790", "Colour from album art", "Shaded bars, and the Music tab fades into the cover's colour", musicTint),
+                SettingRow("\uE8BD", "Lyrics", "Looks up the song on lrclib.net (title, artist, length)", lyrics)));
+            lyrics.Changed += delegate
+            {
+                if (loading) return;
+                Settings.Set("Music", "Lyrics", lyrics.On ? "1" : "0");
+                Lyrics.Request(Dispatcher); // clears the lyrics when off; looks the song up when on
+            };
             musicCover.Changed += delegate { if (!loading) { Settings.Set("Notch", "MusicCover", musicCover.On ? "1" : "0"); host.ApplySettings(); } };
             musicBars.Changed += delegate { if (!loading) { Settings.Set("Notch", "MusicBars", musicBars.On ? "1" : "0"); host.ApplySettings(); } };
             musicTint.Changed += delegate { if (!loading) { Settings.Set("Notch", "MusicBarsTint", musicTint.On ? "1" : "0"); host.ApplySettings(); } };
@@ -198,6 +234,13 @@ namespace Notch.UI
             roundness.Set(Settings.GetInt("Notch", "Roundness", 100));
             opacity.Set((Math.Max(40, Math.Min(100, Settings.GetInt("Notch", "Opacity", 100))) - 40) / 0.6);
             ShowLookValues();
+            surfaceStyle.Select(NormalStyle(Settings.Get("Notch", "Style", "Black")));
+            edge.Set(Settings.GetBool("Notch", "EdgeHighlight", surfaceStyle.Value == "Glass"));
+            floating.Set(Settings.GetInt("Notch", "OffsetY", 0) > 0);
+            idleClock.Set(Settings.GetBool("Notch", "IdleClock", true));
+            double iw = Settings.GetDouble("Notch", "IdleWidth", 0.125);
+            idleSize.Select(iw < 0.107 ? "Small" : iw > 0.142 ? "Large" : "Medium");
+            lyrics.Set(Lyrics.Enabled);
             string[] slots = NotchWindow.HoverItems();
             for (int i = 0; i < 4; i++) ShowHoverSpot(i, slots[i]);
             musicCover.Set(Settings.GetBool("Notch", "MusicCover", true));
@@ -216,6 +259,13 @@ namespace Notch.UI
         }
 
         // ---------------------------------------------------------------- appearance and hover row
+
+        static string NormalStyle(string v)
+        {
+            if (v.Equals("Glass", StringComparison.OrdinalIgnoreCase)) return "Glass";
+            if (v.Equals("Graphite", StringComparison.OrdinalIgnoreCase)) return "Graphite";
+            return "Black";
+        }
 
         int RoundnessPercent { get { return (int)Math.Round(roundness.Value); } }
         int OpacityPercent { get { return (int)Math.Round(40 + opacity.Value * 0.6); } } // 40-100 %, so it never vanishes

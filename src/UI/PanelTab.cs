@@ -24,6 +24,12 @@ namespace Notch.UI
         /// <summary>Panel width this tab would like (device-independent pixels); 0 = the standard width.</summary>
         public virtual double PreferredWidth { get { return 0; } }
 
+        /// <summary>
+        /// The widest this tab can ever ask for (e.g. the Music tab with its lyrics open), so the
+        /// window is made wide enough up front. Defaults to PreferredWidth.
+        /// </summary>
+        public virtual double MaxPreferredWidth { get { return PreferredWidth; } }
+
         /// <summary>The tab became visible: start any refresh timers / read current values.</summary>
         public virtual void OnShown() { }
 

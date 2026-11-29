@@ -63,6 +63,40 @@ namespace Notch.UI
             return Frozen(Color.FromArgb(a, 0, 0, 0));
         }
 
+        /// <summary>
+        /// The surface for a style (notch.ini [Notch] Style): Black (flat #000000), Graphite (a
+        /// soft dark grey) or Glass (a see-through dark tint over the blurred desktop, a little
+        /// lighter at the top like light catching it). Opacity 0-100 scales it.
+        /// </summary>
+        public static Brush SurfaceFor(string style, int opacity)
+        {
+            double k = Math.Max(0, Math.Min(100, opacity)) / 100.0;
+            if (string.Equals(style, "Graphite", StringComparison.OrdinalIgnoreCase))
+                return Frozen(Color.FromArgb((byte)Math.Round(255 * k), 0x1C, 0x1C, 0x1E));
+            if (string.Equals(style, "Glass", StringComparison.OrdinalIgnoreCase))
+            {
+                LinearGradientBrush g = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+                g.GradientStops.Add(new GradientStop(Color.FromArgb((byte)Math.Round(120 * k), 44, 44, 52), 0));
+                g.GradientStops.Add(new GradientStop(Color.FromArgb((byte)Math.Round(165 * k), 14, 14, 18), 1));
+                g.Freeze();
+                return g;
+            }
+            return Surface(opacity);
+        }
+
+        /// <summary>The thin edge highlight: brighter at the top, fading down the sides, like light on a glass rim.</summary>
+        public static readonly Brush EdgeHighlight = MakeEdge();
+
+        static Brush MakeEdge()
+        {
+            LinearGradientBrush g = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+            g.GradientStops.Add(new GradientStop(Color.FromArgb(110, 255, 255, 255), 0));
+            g.GradientStops.Add(new GradientStop(Color.FromArgb(34, 255, 255, 255), 0.45));
+            g.GradientStops.Add(new GradientStop(Color.FromArgb(52, 255, 255, 255), 1));
+            g.Freeze();
+            return g;
+        }
+
         public static TextBlock Label(string text, double size, Brush fg, FontWeight weight)
         {
             return new TextBlock

@@ -128,6 +128,16 @@ namespace Notch.Core
 "Font=SF Pro Display, SF Pro Text, SF UI Display, SF UI Text, Inter, Segoe UI Variable Display, Segoe UI\r\n" +
 "; Rendering: Software (default; lightest for this small see-through window) or GPU\r\n" +
 "Rendering=Software\r\n" +
+"; Surface style: Black (flat #000000), Graphite (soft dark grey) or Glass (blurs what's behind the notch)\r\n" +
+"Style=Black\r\n" +
+"; 1 = a thin light rim around the notch (on by default with Glass)\r\n" +
+"; EdgeHighlight=1\r\n" +
+"; 0 = hide the time while the notch is idle (a plain pill)\r\n" +
+"IdleClock=1\r\n" +
+"\r\n" +
+"[Music]\r\n" +
+"; 1 = the Music tab's lyrics button: songs are looked up on lrclib.net (title, artist, album and length are sent)\r\n" +
+"Lyrics=1\r\n" +
 "\r\n" +
 "[Weather]\r\n" +
 "; A place name (e.g. London, or Paris, France) - looked up with Open-Meteo's geocoding service.\r\n" +

@@ -1,6 +1,8 @@
 using System;
 using System.Windows;
+using System.Collections.Generic;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Notch.Services;
@@ -14,10 +16,12 @@ namespace Notch.UI.Tabs
     ///   [cover]  Title                         |||||   (live audio bars)
     ///            Artist
     ///   1:04  ━━━━━━━━━━──────────────────  −2:17
-    ///   shuffle     ⏪      ⏸      ⏩      (empty)
+    ///   shuffle     ⏪      ⏸      ⏩      lyrics
     ///
     /// The controls sit in five equal columns, as in the reference: shuffle takes the star's place,
-    /// and the AirPlay/cast column on the right is left empty. With nothing playing, the same
+    /// and the lyrics button takes the AirPlay/cast column on the right. The lyrics button only
+    /// shows when the song has lyrics (see Services\Lyrics); it widens the panel and shows them to
+    /// the right of the player, following the song. With nothing playing, the same
     /// layout stays put with placeholder text and disabled controls, so the panel doesn't jump.
     /// Data comes from Windows' media sessions (see Services\Media).
     /// </summary>
@@ -26,6 +30,41 @@ namespace Notch.UI.Tabs
         public override string Title { get { return "Music"; } }
         public override string Glyph { get { return Ui.GMusic; } }
         public override System.Windows.Media.Geometry Icon { get { return Ui.TabMusic; } }
+
+        // ---- lyrics, to the right of the player
+        const double LyricsWidth = 300, LyricsGap = 22;
+        const string LyricsIconStroke = "M6,4 H18 A3,3 0 0 1 21,7 V14 A3,3 0 0 1 18,17 H11 L7,20.5 V17 H6 A3,3 0 0 1 3,14 V7 A3,3 0 0 1 6,4 Z";
+        const string LyricsIconFill = "M8,8.3 H10.6 V10.9 L9.4,13.4 H8.3 L9.1,10.9 H8 Z M13.2,8.3 H15.8 V10.9 L14.6,13.4 H13.5 L14.3,10.9 H13.2 Z";
+        static readonly Brush LyricDim = Ui.Frozen(Color.FromArgb(95, 255, 255, 255));
+
+        /// <summary>
+        /// True: the lyrics open beside the player in this view (the Music tab). False: the button
+        /// opens the Music tab with its lyrics showing (Home's small copy of the player).
+        /// </summary>
+        public bool LyricsInline = true;
+        bool lyricsOpen, visible;
+        Grid layout;
+        Border card, lyricsPane, lyricsDot;
+        Pressable lyricsButton;
+        StackPanel lyricLines;
+        readonly TranslateTransform lyricShift = new TranslateTransform();
+        TextBlock lyricsStatus;
+        readonly List<TextBlock> lineBlocks = new List<TextBlock>();
+        List<Lyrics.Line> shownLines;
+        int currentLine = -2;
+        double manualOffset;               // mouse-wheel scrolling of the lyrics
+        DateTime manualUntil;              // synced lyrics follow the song again after this
+        readonly DispatcherTimer lyricsTick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+
+        public override double PreferredWidth
+        {
+            get { return lyricsOpen && LyricsInline && Host != null ? Host.StandardPanelWidth + LyricsGap + LyricsWidth : 0; }
+        }
+
+        public override double MaxPreferredWidth
+        {
+            get { return LyricsInline && Host != null ? Host.WidestStandardPanelWidth + LyricsGap + LyricsWidth : 0; }
+        }
 
         static readonly Brush TrackBrush = Ui.Frozen(Color.FromArgb(64, 255, 255, 255));
         static readonly Brush FillBrush = Ui.Frozen(Color.FromArgb(150, 255, 255, 255));
@@ -48,7 +87,7 @@ namespace Notch.UI.Tabs
         public override FrameworkElement Build()
         {
             // No card or outline: the content sits directly on the notch's black panel.
-            Border card = new Border { Padding = new Thickness(0, 4, 0, 0) };
+            card = new Border { Padding = new Thickness(0, 4, 0, 0) };
             StackPanel np = new StackPanel();
             card.Child = np;
 
@@ -124,16 +163,226 @@ namespace Notch.UI.Tabs
             playPause.Click += delegate { Media.PlayPause(); };
             next.Click += delegate { Media.Next(); };
             foreach (Pressable b in new[] { shuffle, previous, playPause, next }) controls.Children.Add(b);
+
+            // Lyrics: only shown when the song has them (a dot under it while they're open).
+            lyricsDot = new Border { Width = 4, Height = 4, CornerRadius = new CornerRadius(2), Background = Ui.Text, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 24 * ControlScale + 8, 0, 0), Visibility = Visibility.Hidden };
+            Grid lyricsContent = new Grid();
+            lyricsContent.Children.Add(Ui.VectorIcon(LyricsIconFill, LyricsIconStroke, 23 * k, Ui.Text));
+            lyricsContent.Children.Add(lyricsDot);
+            lyricsButton = Control(lyricsContent, 52 * k, "Lyrics");
+            lyricsButton.Height = 52 * k;
+            lyricsButton.Visibility = Visibility.Hidden;
+            lyricsButton.Click += delegate
+            {
+                if (!LyricsInline) { if (Host != null) Host.OpenMusicLyrics(); return; }
+                SetLyricsOpen(!lyricsOpen);
+            };
+            Grid.SetColumn(lyricsButton, 4);
+            controls.Children.Add(lyricsButton);
             np.Children.Add(controls);
 
+            // Player on the left; the lyrics column (collapsed until opened) on the right.
+            layout = new Grid();
+            layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0) });
+            layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0) });
+            layout.Children.Add(card);
+            if (LyricsInline)
+            {
+                BuildLyricsPane();
+                Grid.SetColumn(lyricsPane, 2);
+                layout.Children.Add(lyricsPane);
+                card.SizeChanged += delegate { lyricsPane.Height = card.ActualHeight; Follow(false); };
+            }
+
             Media.Changed += delegate { Update(); };
+            Lyrics.Changed += delegate { UpdateLyrics(); };
             tick.Tick += delegate { UpdateProgress(); };
+            lyricsTick.Tick += delegate { Follow(true); };
             Update();
-            return card;
+            ApplyLyricsLayout();
+            UpdateLyrics();
+            return layout;
         }
 
-        public override void OnShown() { Update(); tick.Start(); bars.Live = true; }
-        public override void OnHidden() { tick.Stop(); bars.Live = false; }
+        public override void OnShown() { visible = true; Update(); tick.Start(); bars.Live = true; UpdateLyricsTick(); }
+        public override void OnHidden() { visible = false; tick.Stop(); lyricsTick.Stop(); bars.Live = false; }
+
+        // ---------------------------------------------------------------- lyrics
+
+        /// <summary>Opens or closes the lyrics beside the player; the panel widens or narrows to fit.</summary>
+        public void SetLyricsOpen(bool open)
+        {
+            if (lyricsOpen == open) return;
+            lyricsOpen = open;
+            if (layout == null) return; // not built yet: Build applies it
+            ApplyLyricsLayout();
+            if (Host != null) Host.TabWidthChanged(this);
+            if (open)
+            {
+                lyricsPane.Opacity = 0;
+                Ui.Animate(lyricsPane, UIElement.OpacityProperty, 1, 260);
+                manualOffset = 0;
+                currentLine = -2;
+                cover.Dispatcher.BeginInvoke(new Action(() => Follow(false)), DispatcherPriority.Loaded);
+            }
+        }
+
+        void ApplyLyricsLayout()
+        {
+            bool open = lyricsOpen && LyricsInline;
+            layout.ColumnDefinitions[1].Width = new GridLength(open ? LyricsGap : 0);
+            layout.ColumnDefinitions[2].Width = new GridLength(open ? LyricsWidth : 0);
+            if (lyricsPane != null) lyricsPane.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            lyricsDot.Visibility = open ? Visibility.Visible : Visibility.Hidden;
+            lyricsButton.ToolTip = open ? "Hide lyrics" : "Lyrics";
+            UpdateLyricsButton();
+            UpdateLyricsTick();
+        }
+
+        void BuildLyricsPane()
+        {
+            // In a Canvas, so the list keeps its full height: in the Grid it was measured (and cut
+            // off) at the pane's height, so scrolling stopped after the first few lines.
+            lyricLines = new StackPanel { RenderTransform = lyricShift, Width = LyricsWidth };
+            lyricsStatus = Ui.Label("", 13, Ui.TextFaint);
+            lyricsStatus.HorizontalAlignment = HorizontalAlignment.Left;
+            lyricsStatus.VerticalAlignment = VerticalAlignment.Center;
+            Grid inner = new Grid { ClipToBounds = true, Background = Brushes.Transparent };
+            Canvas lineHost = new Canvas();
+            lineHost.Children.Add(lyricLines);
+            inner.Children.Add(lineHost);
+            inner.Children.Add(lyricsStatus);
+            // Lines fade out towards the top and bottom edges. Absolute units: a relative mask would
+            // stretch over the whole (mostly hidden) list of lines rather than the visible area.
+            LinearGradientBrush mask = new LinearGradientBrush { MappingMode = BrushMappingMode.Absolute, StartPoint = new Point(0, 0), EndPoint = new Point(0, 200) };
+            mask.GradientStops.Add(new GradientStop(Color.FromArgb(0, 0, 0, 0), 0));
+            mask.GradientStops.Add(new GradientStop(Color.FromArgb(255, 0, 0, 0), 0.16));
+            mask.GradientStops.Add(new GradientStop(Color.FromArgb(255, 0, 0, 0), 0.82));
+            mask.GradientStops.Add(new GradientStop(Color.FromArgb(0, 0, 0, 0), 1));
+            inner.OpacityMask = mask;
+            inner.SizeChanged += delegate { mask.EndPoint = new Point(0, Math.Max(1, inner.ActualHeight)); };
+            inner.MouseWheel += (s, e) =>
+            {
+                manualOffset -= e.Delta / 120.0 * 36;
+                manualUntil = DateTime.Now.AddSeconds(4);
+                Follow(true);
+                e.Handled = true;
+            };
+            lyricsPane = new Border { Child = inner, VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Collapsed };
+        }
+
+        void UpdateLyricsButton()
+        {
+            if (lyricsButton == null) return;
+            bool show = Media.HasSession && Lyrics.Enabled && (Lyrics.Available || (lyricsOpen && LyricsInline));
+            lyricsButton.Visibility = show ? Visibility.Visible : Visibility.Hidden;
+            // The setting was switched off (or the player closed) while they were open: close them.
+            if (lyricsOpen && LyricsInline && (!Lyrics.Enabled || !Media.HasSession)) SetLyricsOpen(false);
+        }
+
+        void UpdateLyricsTick()
+        {
+            if (visible && lyricsOpen && LyricsInline && Lyrics.Available && Lyrics.Synced) lyricsTick.Start();
+            else lyricsTick.Stop();
+        }
+
+        /// <summary>The song or its lyrics changed: rebuild the lines (or show why there are none).</summary>
+        void UpdateLyrics()
+        {
+            if (layout == null) return;
+            UpdateLyricsButton();
+            UpdateLyricsTick();
+            if (!LyricsInline) return;
+            List<Lyrics.Line> lines = Lyrics.Available ? Lyrics.Lines : null;
+            if (lines != shownLines)
+            {
+                shownLines = lines;
+                lyricLines.Children.Clear();
+                lineBlocks.Clear();
+                if (lines != null)
+                {
+                    foreach (Lyrics.Line l in lines)
+                    {
+                        Lyrics.Line line = l;
+                        // An empty synced line is an instrumental break (♪); in plain lyrics it's just a gap between verses.
+                        bool gap = l.Text.Length == 0 && !Lyrics.Synced;
+                        TextBlock t = Ui.Label(l.Text.Length > 0 ? l.Text : Lyrics.Synced ? "♪" : "", 15.5, Lyrics.Synced ? LyricDim : Ui.TextSecondary, FontWeights.SemiBold);
+                        t.TextWrapping = TextWrapping.Wrap;
+                        t.TextTrimming = TextTrimming.None;
+                        t.Margin = new Thickness(0, 0, 4, gap ? 0 : 10);
+                        if (gap) t.Height = 8;
+                        if (Lyrics.Synced)
+                        {
+                            t.Cursor = Cursors.Hand;
+                            t.MouseLeftButtonUp += (s, e) =>
+                            {
+                                if (!Media.CanSeek) return;
+                                Media.Seek(line.At);
+                                manualOffset = 0;
+                                manualUntil = DateTime.MinValue;
+                                e.Handled = true;
+                            };
+                        }
+                        lineBlocks.Add(t);
+                        lyricLines.Children.Add(t);
+                    }
+                }
+                currentLine = -2;
+                manualOffset = 0;
+                lyricShift.BeginAnimation(TranslateTransform.YProperty, null);
+                lyricShift.Y = 0;
+            }
+            switch (Lyrics.State)
+            {
+                case Lyrics.Status.Loading: lyricsStatus.Text = "Looking for lyrics…"; break;
+                case Lyrics.Status.NotFound: lyricsStatus.Text = "No lyrics for this song"; break;
+                case Lyrics.Status.Offline: lyricsStatus.Text = "Lyrics are offline"; break;
+                default: lyricsStatus.Text = Media.HasSession ? "No lyrics" : "Nothing playing"; break;
+            }
+            lyricsStatus.Visibility = lines == null ? Visibility.Visible : Visibility.Collapsed;
+            if (lyricsOpen) cover.Dispatcher.BeginInvoke(new Action(() => Follow(false)), DispatcherPriority.Loaded);
+        }
+
+        /// <summary>
+        /// Highlights the line being sung and scrolls so it sits a little above the middle. Plain
+        /// lyrics (no times) start at the top and scroll with the mouse wheel; synced ones can be
+        /// scrolled too, and follow the song again a few seconds later.
+        /// </summary>
+        void Follow(bool animate)
+        {
+            if (lyricsPane == null || !lyricsOpen || lineBlocks.Count == 0) return;
+            double paneH = lyricsPane.ActualHeight, total = lyricLines.ActualHeight;
+            if (paneH <= 0) return;
+            bool synced = Lyrics.Synced && shownLines == Lyrics.Lines;
+            double target, min, max;
+            if (synced)
+            {
+                int i = Lyrics.LineAt(Media.CurrentPosition);
+                if (i != currentLine)
+                {
+                    if (currentLine >= 0 && currentLine < lineBlocks.Count) lineBlocks[currentLine].Foreground = LyricDim;
+                    if (i >= 0 && i < lineBlocks.Count) lineBlocks[i].Foreground = Ui.Text;
+                    currentLine = i;
+                }
+                if (DateTime.Now > manualUntil) manualOffset = 0;
+                TextBlock at = lineBlocks[Math.Max(0, Math.Min(lineBlocks.Count - 1, i))];
+                double y = at.TranslatePoint(new Point(0, 0), lyricLines).Y;
+                target = (i < 0 ? paneH * 0.3 : paneH * 0.4 - y - at.ActualHeight / 2) - manualOffset;
+                max = paneH * 0.3;
+                min = Math.Min(max, paneH * 0.55 - total);
+            }
+            else
+            {
+                target = 22 - manualOffset;
+                max = 22;
+                min = Math.Min(max, paneH - 22 - total);
+            }
+            double clamped = Math.Max(min, Math.Min(max, target));
+            manualOffset += target - clamped; // the wheel stops at the first and last lines
+            if (Math.Abs(lyricShift.Y - clamped) < 0.5) return;
+            Ui.Animate(lyricShift, TranslateTransform.YProperty, clamped, animate ? 420 : 0);
+        }
 
         void Update()
         {
@@ -158,6 +407,8 @@ namespace Notch.UI.Tabs
                 elapsed.Text = "--:--";
                 remaining.Text = "--:--";
                 AudioBars.Evaluate();
+                if (visible) Lyrics.Request(cover.Dispatcher);
+                UpdateLyricsButton();
                 return;
             }
 
@@ -188,6 +439,8 @@ namespace Notch.UI.Tabs
             progress.IsEnabled = Media.CanSeek && Media.Duration > TimeSpan.Zero;
             AudioBars.Evaluate();
             UpdateProgress();
+            if (visible) Lyrics.Request(cover.Dispatcher);
+            UpdateLyricsButton();
         }
 
         void SetPlayIcon(bool playing)
