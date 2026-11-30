@@ -65,8 +65,8 @@ namespace Notch.UI
 
         /// <summary>
         /// The surface for a style (notch.ini [Notch] Style): Black (flat #000000), Graphite (a
-        /// soft dark grey) or Glass (a see-through dark tint over the blurred desktop, a little
-        /// lighter at the top like light catching it). Opacity 0-100 scales it.
+        /// soft dark grey) or Glass (a frosted, see-through tint, a little lighter at the top like
+        /// light catching it). Opacity 0-100 scales it.
         /// </summary>
         public static Brush SurfaceFor(string style, int opacity)
         {
@@ -76,8 +76,8 @@ namespace Notch.UI
             if (string.Equals(style, "Glass", StringComparison.OrdinalIgnoreCase))
             {
                 LinearGradientBrush g = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
-                g.GradientStops.Add(new GradientStop(Color.FromArgb((byte)Math.Round(120 * k), 44, 44, 52), 0));
-                g.GradientStops.Add(new GradientStop(Color.FromArgb((byte)Math.Round(165 * k), 14, 14, 18), 1));
+                g.GradientStops.Add(new GradientStop(Color.FromArgb((byte)Math.Round(178 * k), 50, 50, 58), 0));
+                g.GradientStops.Add(new GradientStop(Color.FromArgb((byte)Math.Round(212 * k), 16, 16, 20), 1));
                 g.Freeze();
                 return g;
             }
