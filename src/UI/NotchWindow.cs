@@ -397,7 +397,7 @@ namespace Notch.UI
             leftEar.Fill = rightEar.Fill = gradient != null && gradient.GradientStops.Count > 0 ? Ui.Frozen(gradient.GradientStops[0].Color) : fill;
             leftEarRim.Stroke = rightEarRim.Stroke = Ui.Frozen(Ui.EdgeTop);
             // Attached to the screen edge, the side rims start below the ears (whose curved rims carry on from them).
-            body.BorderBrush = !edgeOn ? null : offsetY > 0 ? Ui.EdgeHighlight : Ui.AttachedEdge(Ear);
+            body.BorderBrush = !edgeOn ? null : offsetY > 0 ? Ui.EdgeHighlight : Ui.AttachedEdge(Ear, ((SolidColorBrush)leftEar.Fill).Color);
             // No line along the top where the notch meets the screen edge.
             body.BorderThickness = edgeOn ? new Thickness(1, offsetY > 0 ? 1 : 0, 1, 1) : new Thickness(0);
         }

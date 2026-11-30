@@ -121,12 +121,14 @@ namespace Notch.UI
         /// pixels of the sides (the ears' curved rims take over there), then bright, softening further
         /// down. In pixels, so it doesn't depend on how tall the notch or panel is.
         /// </summary>
-        public static Brush AttachedEdge(double earHeight)
+        /// <param name="surfaceTop">The surface's colour at the top: the rim takes it beside the ears
+        /// (a border isn't painted over by the surface, so transparent would leave a gap).</param>
+        public static Brush AttachedEdge(double earHeight, Color surfaceTop)
         {
             Color mid = Light ? Color.FromArgb(28, 0, 0, 0) : Color.FromArgb(44, 255, 255, 255);
             LinearGradientBrush g = new LinearGradientBrush { MappingMode = BrushMappingMode.Absolute, StartPoint = new Point(0, 0), EndPoint = new Point(0, earHeight + 16) };
-            g.GradientStops.Add(new GradientStop(Colors.Transparent, 0));
-            g.GradientStops.Add(new GradientStop(Colors.Transparent, earHeight / (earHeight + 16)));
+            g.GradientStops.Add(new GradientStop(surfaceTop, 0));
+            g.GradientStops.Add(new GradientStop(surfaceTop, earHeight / (earHeight + 16)));
             g.GradientStops.Add(new GradientStop(EdgeTop, (earHeight + 0.5) / (earHeight + 16)));
             g.GradientStops.Add(new GradientStop(mid, 1));
             g.Freeze();
