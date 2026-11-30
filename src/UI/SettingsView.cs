@@ -36,6 +36,7 @@ namespace Notch.UI
         readonly Slider roundness = new Slider(), opacity = new Slider();
         readonly Segmented surfaceStyle = new Segmented("Black", "Graphite", "Glass");
         readonly Segmented theme = new Segmented("Dark", "Light");
+        readonly Segmented textSize = new Segmented("Small", "Medium", "Large");
         Pressable restartPill;
         readonly Segmented idleSize = new Segmented("Small", "Medium", "Large");
         readonly Switch edge = new Switch(), floating = new Switch(), idleClock = new Switch(), lyrics = new Switch();
@@ -87,6 +88,7 @@ namespace Notch.UI
             themeControls.Children.Add(theme);
             p.Children.Add(Group("Appearance",
                 SettingRow("\uE793", "Theme", "Dark or light surface and text (restarts Notch)", themeControls),
+                SettingRow("\uE8D2", "Text size", "In the notch and the panel (restarts Notch)", textSize),
                 SettingRow("\uE790", "Style", "Glass: a frosted, see-through tint", surfaceStyle),
                 SettingRow("\uE91F", "Roundness", "How rounded the notch and panel corners are", roundness),
                 SettingRow("\uE793", "Opacity", "How see-through the surface is", opacity),
@@ -95,6 +97,12 @@ namespace Notch.UI
             p.Children.Add(Group("Idle notch",
                 SettingRow("\uE740", "Size", "How wide the notch is while idle", idleSize),
                 SettingRow("\uE823", "Show the time", "Off leaves a plain, empty pill", idleClock)));
+            textSize.Changed += delegate
+            {
+                if (loading) return;
+                Settings.Set("Notch", "TextSize", textSize.Value);
+                ShowRestart();
+            };
             theme.Changed += delegate
             {
                 if (loading) return;
@@ -295,6 +303,7 @@ namespace Notch.UI
             opacity.Set((Math.Max(40, Math.Min(100, Settings.GetInt("Notch", "Opacity", 100))) - 40) / 0.6);
             ShowLookValues();
             theme.Select(Settings.Get("Notch", "Theme", "Dark").Equals("Light", StringComparison.OrdinalIgnoreCase) ? "Light" : "Dark");
+            textSize.Select(Ui.NormalTextSize(Settings.Get("Notch", "TextSize", "Medium")));
             ShowRestart();
             surfaceStyle.Select(NormalStyle(Settings.Get("Notch", "Style", "Black")));
             edge.Set(Settings.GetBool("Notch", "EdgeHighlight", surfaceStyle.Value == "Glass"));
@@ -336,7 +345,9 @@ namespace Notch.UI
         /// <summary>The Restart button shows while the chosen theme isn't the one Notch started with.</summary>
         void ShowRestart()
         {
-            restartPill.Visibility = (theme.Value == "Light") != Ui.Light ? Visibility.Visible : Visibility.Collapsed;
+            bool changed = (theme.Value == "Light") != Ui.Light || textSize.Value != Ui.TextSizeName;
+            restartPill.Visibility = changed ? Visibility.Visible : Visibility.Collapsed;
+            restartPill.ToolTip = "Restart Notch to apply the theme and text size";
         }
 
         /// <summary>What the quick note shortcut does, or that another app already has it.</summary>

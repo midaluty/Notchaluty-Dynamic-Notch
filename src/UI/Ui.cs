@@ -33,6 +33,19 @@ namespace Notch.UI
         /// </summary>
         public static readonly bool Light = Notch.Core.Settings.Get("Notch", "Theme", "Dark").Equals("Light", StringComparison.OrdinalIgnoreCase);
 
+        /// <summary>Text size (notch.ini [Notch] TextSize=Small|Medium|Large), read at start-up like the theme.</summary>
+        public static readonly string TextSizeName = NormalTextSize(Notch.Core.Settings.Get("Notch", "TextSize", "Medium"));
+
+        /// <summary>How much text is scaled: Small 0.92, Medium 1, Large 1.1 (a touch, so layouts still fit).</summary>
+        public static readonly double TextScale = TextSizeName == "Small" ? 0.92 : TextSizeName == "Large" ? 1.1 : 1.0;
+
+        public static string NormalTextSize(string v)
+        {
+            if (string.Equals(v, "Small", StringComparison.OrdinalIgnoreCase)) return "Small";
+            if (string.Equals(v, "Large", StringComparison.OrdinalIgnoreCase)) return "Large";
+            return "Medium";
+        }
+
         /// <summary>The text colour at an alpha: white on the dark theme, near-black on the light one.</summary>
         public static Color Ink(byte alpha) { return Light ? Color.FromArgb(alpha, 0x1C, 0x1C, 0x1E) : Color.FromArgb(alpha, 255, 255, 255); }
 
@@ -141,7 +154,7 @@ namespace Notch.UI
             {
                 Text = text,
                 FontFamily = TextFont,
-                FontSize = size,
+                FontSize = Math.Round(size * TextScale * 2) / 2, // Settings > Text size
                 FontWeight = weight,
                 Foreground = fg,
                 VerticalAlignment = VerticalAlignment.Center,
