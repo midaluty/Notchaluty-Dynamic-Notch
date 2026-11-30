@@ -29,10 +29,10 @@ namespace Notch.UI.Tabs
 
         static readonly Brush Accent = Ui.Frozen(Color.FromRgb(0xFF, 0xA8, 0x0C));
         static readonly Brush AccentTrack = Ui.Frozen(Color.FromArgb(0x40, 0xFF, 0xA8, 0x0C));
-        static readonly Brush GreyRing = Ui.Frozen(Color.FromRgb(0x3B, 0x3D, 0x3F));
+        static readonly Brush GreyRing = Ui.Frozen(Ui.Pick(Color.FromRgb(0x3B, 0x3D, 0x3F), Color.FromRgb(0xD1, 0xD1, 0xD6)));
         static readonly Brush ResetRed = Ui.Frozen(Color.FromRgb(0xB7, 0x40, 0x46));
         static readonly Brush MutedRed = Ui.Frozen(Color.FromRgb(0xFF, 0x45, 0x3A));
-        static readonly Brush SegmentOn = Ui.Frozen(Color.FromRgb(58, 58, 62)); // the main tabs' highlight
+        static readonly Brush SegmentOn = Ui.Frozen(Ui.Pick(Color.FromRgb(58, 58, 62), Color.FromRgb(214, 214, 219))); // the main tabs' highlight
 
         const double RingSize = 120, RingStroke = 6;
         const double ContentHeight = 176; // the same for every view, so the bar below never moves
@@ -88,7 +88,7 @@ namespace Notch.UI.Tabs
         // Same look as the panel's main tabs: grey filled icons, white when selected, with a grey
         // rounded square that slides behind the selected one.
         const double SegmentWidth = 40, SegmentGap = 4;
-        static readonly Color IconGrey = Color.FromRgb(130, 130, 136), IconHover = Color.FromRgb(200, 200, 205);
+        static readonly Color IconGrey = Color.FromRgb(130, 130, 136), IconHover = Ui.Pick(Color.FromRgb(200, 200, 205), Color.FromRgb(80, 80, 86));
         Border segmentIndicator;
         readonly TranslateTransform segmentShift = new TranslateTransform();
         SolidColorBrush[] segmentBrushes;
@@ -132,7 +132,7 @@ namespace Notch.UI.Tabs
 
         void TintSegment(int i)
         {
-            Color to = i == ClockService.View ? Colors.White : segments[i].IsMouseOver ? IconHover : IconGrey;
+            Color to = i == ClockService.View ? Ui.Ink(255) : segments[i].IsMouseOver ? IconHover : IconGrey;
             if (Ui.ReduceMotion) { segmentBrushes[i].BeginAnimation(SolidColorBrush.ColorProperty, null); segmentBrushes[i].Color = to; }
             else segmentBrushes[i].BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(to, TimeSpan.FromMilliseconds(180)));
         }

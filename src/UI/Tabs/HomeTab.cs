@@ -265,7 +265,7 @@ namespace Notch.UI.Tabs
                 PopupAnimation = Ui.ReduceMotion ? PopupAnimation.None : PopupAnimation.Fade,
                 Child = new Border
                 {
-                    Background = Ui.Frozen(Color.FromRgb(28, 28, 30)), BorderBrush = Ui.Divider, BorderThickness = new Thickness(1),
+                    Background = Ui.MenuSurface, BorderBrush = Ui.Divider, BorderThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(12), Padding = new Thickness(4), Child = list, MinWidth = 160
                 }
             };

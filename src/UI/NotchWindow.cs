@@ -122,9 +122,9 @@ namespace Notch.UI
         readonly StackPanel tabButtons = new StackPanel { Orientation = Orientation.Horizontal };
         // One white circle behind the selected tab icon (or the gear); it slides between them.
         // A soft grey rounded square (not a circle) behind the selected tab; it slides between tabs.
-        readonly Border tabIndicator = new Border { Width = TabButtonSize, Height = 34, CornerRadius = new CornerRadius(12), Background = Ui.Frozen(Color.FromArgb(255, 58, 58, 62)), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, Opacity = 0 };
+        readonly Border tabIndicator = new Border { Width = TabButtonSize, Height = 34, CornerRadius = new CornerRadius(12), Background = Ui.Frozen(Ui.Pick(Color.FromRgb(58, 58, 62), Color.FromRgb(214, 214, 219))), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, Opacity = 0 };
         const double TabButtonSize = 34; // nine tabs plus three buttons fit the standard panel width
-        static readonly Color IconGrey = Color.FromArgb(255, 130, 130, 136), IconHover = Color.FromArgb(255, 200, 200, 205), IconSelected = Colors.White;
+        static readonly Color IconGrey = Color.FromArgb(255, 130, 130, 136), IconHover = Ui.Pick(Color.FromRgb(200, 200, 205), Color.FromRgb(80, 80, 86)), IconSelected = Ui.Ink(255);
         readonly TranslateTransform tabIndicatorShift = new TranslateTransform();
         Grid header;
         Pressable selectedButton;
@@ -880,7 +880,8 @@ namespace Notch.UI
             if (c.HasValue && fadeFor != (object)Media.Cover)
             {
                 fadeFor = Media.Cover;
-                Color bottom = Ui.Mix(c.Value, Colors.Black, 0.45); // deep enough for the white controls on top
+                // Deep enough for the white controls on top (light theme: pale enough for the dark ones).
+                Color bottom = Ui.Mix(c.Value, Ui.Light ? Colors.White : Colors.Black, 0.45);
                 LinearGradientBrush g = new LinearGradientBrush();
                 g.StartPoint = new Point(0, 0);
                 g.EndPoint = new Point(0, 1);

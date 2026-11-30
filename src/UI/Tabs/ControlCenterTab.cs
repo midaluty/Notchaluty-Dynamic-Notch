@@ -245,7 +245,8 @@ namespace Notch.UI.Tabs
 
         // Wi-Fi and Bluetooth colours: blue circle with a white icon when on, white circle with a black icon when off.
         static readonly Brush RadioOn = Ui.Frozen(Color.FromRgb(0x02, 0x7D, 0xFA));
-        static readonly Brush RadioOff = Ui.Frozen(Colors.White);
+        // Light theme: a grey circle when off (a white one wouldn't show on the light surface).
+        static readonly Brush RadioOff = Ui.Light ? Ui.ControlHover : Ui.Frozen(Colors.White);
 
         /// <summary>Rectangular toggle tile: round icon, name, and state.</summary>
         sealed class Tile : Pressable

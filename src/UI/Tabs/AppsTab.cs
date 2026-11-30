@@ -32,7 +32,7 @@ namespace Notch.UI.Tabs
         public override bool KeepWhenClosed { get { return false; } }
 
         const int MaxApps = 30, Columns = 5;
-        static readonly Brush AddGrey = Ui.Frozen(Color.FromRgb(0x3B, 0x3D, 0x3F)); // the + button
+        static readonly Brush AddGrey = Ui.Frozen(Ui.Pick(Color.FromRgb(0x3B, 0x3D, 0x3F), Color.FromRgb(0xD1, 0xD1, 0xD6))); // the + button
 
         internal sealed class AppEntry { public string Name, Target, Fallback; }
 
@@ -232,7 +232,7 @@ namespace Notch.UI.Tabs
                 PopupAnimation = Ui.ReduceMotion ? PopupAnimation.None : PopupAnimation.Fade,
                 Child = new Border
                 {
-                    Background = Ui.Frozen(Color.FromRgb(28, 28, 30)),
+                    Background = Ui.MenuSurface,
                     BorderBrush = Ui.Divider, BorderThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(12), Padding = new Thickness(4), Child = remove
                 }

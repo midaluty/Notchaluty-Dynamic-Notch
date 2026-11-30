@@ -148,7 +148,7 @@ namespace Notch.UI.Tabs
             Brush fill = isToday ? TodayRed : isSelected ? Ui.On : null;
             cell.SetColors(fill ?? Brushes.Transparent, fill ?? Ui.ControlHover);
             Grid g = new Grid();
-            Brush number = isToday ? Ui.Text : isSelected ? Brushes.Black : inMonth ? Ui.Text : Ui.TextFaint;
+            Brush number = isToday ? Ui.Text : isSelected ? Ui.OnText : inMonth ? Ui.Text : Ui.TextFaint;
             TextBlock n = Ui.Label(d.Day.ToString(CultureInfo.CurrentCulture), 12, number,
                 isToday || isSelected ? FontWeights.Bold : FontWeights.Normal);
             n.HorizontalAlignment = HorizontalAlignment.Center;
@@ -157,7 +157,7 @@ namespace Notch.UI.Tabs
             if (hasItems)
             {
                 // Dots = this date has notes or reminders: one per colour tag used (up to three).
-                Brush plain = isToday ? Ui.Text : isSelected ? Brushes.Black : inMonth ? Ui.Text : Ui.TextFaint;
+                Brush plain = isToday ? Ui.Text : isSelected ? Ui.OnText : inMonth ? Ui.Text : Ui.TextFaint;
                 StackPanel dots = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 4) };
                 foreach (string tag in tags.Take(3))
                 {
@@ -167,7 +167,7 @@ namespace Notch.UI.Tabs
                     {
                         Width = 4.5, Height = 4.5, CornerRadius = new CornerRadius(2.25), Margin = new Thickness(0.75, 0, 0.75, 0),
                         Background = c ?? plain,
-                        BorderBrush = c != null && (isToday || isSelected) ? (isToday ? Ui.Text : Brushes.Black) : null,
+                        BorderBrush = c != null && (isToday || isSelected) ? (isToday ? Ui.Text : Ui.OnText) : null,
                         BorderThickness = new Thickness(c != null && (isToday || isSelected) ? 0.6 : 0),
                         Opacity = inMonth || c == null ? 1 : 0.6
                     });

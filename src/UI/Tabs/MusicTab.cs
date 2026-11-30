@@ -35,7 +35,7 @@ namespace Notch.UI.Tabs
         const double LyricsWidth = 300, LyricsGap = 22;
         const string LyricsIconStroke = "M6,4 H18 A3,3 0 0 1 21,7 V14 A3,3 0 0 1 18,17 H11 L7,20.5 V17 H6 A3,3 0 0 1 3,14 V7 A3,3 0 0 1 6,4 Z";
         const string LyricsIconFill = "M8,8.3 H10.6 V10.9 L9.4,13.4 H8.3 L9.1,10.9 H8 Z M13.2,8.3 H15.8 V10.9 L14.6,13.4 H13.5 L14.3,10.9 H13.2 Z";
-        static readonly Brush LyricDim = Ui.Frozen(Color.FromArgb(95, 255, 255, 255));
+        static readonly Brush LyricDim = Ui.Frozen(Ui.Ink(95));
 
         /// <summary>
         /// True: the lyrics open beside the player in this view (the Music tab). False: the button
@@ -67,8 +67,8 @@ namespace Notch.UI.Tabs
             get { return LyricsInline && Host != null ? Host.WidestStandardPanelWidth + LyricsGap + LyricsWidth : 0; }
         }
 
-        static readonly Brush TrackBrush = Ui.Frozen(Color.FromArgb(64, 255, 255, 255));
-        static readonly Brush FillBrush = Ui.Frozen(Color.FromArgb(150, 255, 255, 255));
+        static readonly Brush TrackBrush = Ui.Frozen(Ui.Ink(64));
+        static readonly Brush FillBrush = Ui.Frozen(Ui.Ink(150));
         const string Minus = "−"; // a real minus sign, as iOS uses
 
         Border cover;

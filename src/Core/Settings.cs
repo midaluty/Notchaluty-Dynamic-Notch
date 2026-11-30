@@ -130,6 +130,8 @@ namespace Notch.Core
 "Rendering=Software\r\n" +
 "; Surface style: Black (flat #000000), Graphite (soft dark grey) or Glass (a frosted, see-through tint)\r\n" +
 "Style=Black\r\n" +
+"; Theme: Dark or Light (restart Notch after changing it here)\r\n" +
+"Theme=Dark\r\n" +
 "; 1 = a thin light rim around the notch (on by default with Glass)\r\n" +
 "; EdgeHighlight=1\r\n" +
 "; 0 = hide the time while the notch is idle (a plain pill)\r\n" +

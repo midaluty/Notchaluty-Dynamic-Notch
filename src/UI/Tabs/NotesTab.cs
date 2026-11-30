@@ -251,10 +251,10 @@ namespace Notch.UI.Tabs
             g.Children.Add(content);
 
             Pressable row = new Pressable { CornerRadius = new CornerRadius(10), Padding = new Thickness(8, 6, 4, 6), Margin = new Thickness(0, 0, 0, 4), Child = g };
-            row.SetColors(Ui.Frozen(Color.FromArgb(14, 255, 255, 255)), Ui.Control);
+            row.SetColors(Ui.Frozen(Ui.Ink(14)), Ui.Control);
             string full = e.Kind == ClipboardHistory.Kind.Image ? "Picture (only a preview is kept)" : e.Text.Length > 400 ? e.Text.Substring(0, 400) + "…" : e.Text;
             row.ToolTip = full + "\n\nClick to copy again" + (e.Pinned ? "\nPinned: kept at the top and between restarts" : "");
-            if (e.Pinned) row.SetColors(Ui.Frozen(Color.FromArgb(30, 255, 255, 255)), Ui.ControlHover);
+            if (e.Pinned) row.SetColors(Ui.Frozen(Ui.Ink(30)), Ui.ControlHover);
             row.Click += delegate { ClipboardHistory.CopyBack(e); };
 
             if (e.Kind != ClipboardHistory.Kind.Image)

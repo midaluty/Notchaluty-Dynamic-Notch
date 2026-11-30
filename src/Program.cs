@@ -16,10 +16,19 @@ namespace Notch
     static class Program
     {
         [STAThread]
-        static void Main()
+        static void Main(string[] args)
         {
             bool first;
-            using (Mutex m = new Mutex(true, @"Local\NotchIsland.SingleInstance", out first))
+            // After Restart (e.g. a theme change) the old copy may still be closing: wait for it.
+            bool restarting = Array.IndexOf(args, "--restart") >= 0;
+            Mutex m = new Mutex(true, @"Local\NotchIsland.SingleInstance", out first);
+            for (int i = 0; !first && restarting && i < 50; i++)
+            {
+                m.Dispose();
+                Thread.Sleep(200);
+                m = new Mutex(true, @"Local\NotchIsland.SingleInstance", out first);
+            }
+            using (m)
             {
                 if (!first) return; // already running
 
@@ -67,6 +76,14 @@ namespace Notch
             GC.WaitForPendingFinalizers();
             GC.Collect();
             Native.SetProcessWorkingSetSize(Native.GetCurrentProcess(), new IntPtr(-1), new IntPtr(-1));
+        }
+
+        /// <summary>Starts a new copy of Notch and closes this one (the new copy waits for this one to exit).</summary>
+        public static void Restart()
+        {
+            try { System.Diagnostics.Process.Start(System.Reflection.Assembly.GetExecutingAssembly().Location, "--restart"); }
+            catch (Exception) { return; }
+            Application.Current.Shutdown();
         }
 
         /// <summary>Appends an error to %LOCALAPPDATA%\NotchIsland\error.log.</summary>

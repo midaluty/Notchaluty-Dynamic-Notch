@@ -41,9 +41,9 @@ namespace Notch.UI.Tabs
         StackPanel recent;
         TextBlock recentHead;
 
-        static readonly Brush DashIdle = Ui.Frozen(Color.FromArgb(70, 255, 255, 255));
-        static readonly Brush DashActive = Ui.Frozen(Color.FromArgb(230, 255, 255, 255));
-        static readonly Brush ZoneActive = Ui.Frozen(Color.FromArgb(26, 255, 255, 255));
+        static readonly Brush DashIdle = Ui.Frozen(Ui.Ink(70));
+        static readonly Brush DashActive = Ui.Frozen(Ui.Ink(230));
+        static readonly Brush ZoneActive = Ui.Frozen(Ui.Ink(26));
 
         public override FrameworkElement Build()
         {

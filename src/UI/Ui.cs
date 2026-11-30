@@ -26,15 +26,30 @@ namespace Notch.UI
         public static readonly FontFamily IconFont = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
         public static readonly FontFamily SymbolFont = new FontFamily("Segoe UI Symbol");
 
-        public static readonly Brush Text = Frozen(Color.FromArgb(255, 255, 255, 255));
-        public static readonly Brush TextSecondary = Frozen(Color.FromArgb(178, 255, 255, 255));
-        public static readonly Brush TextFaint = Frozen(Color.FromArgb(110, 255, 255, 255));
-        public static readonly Brush Control = Frozen(Color.FromArgb(30, 255, 255, 255));
-        public static readonly Brush ControlHover = Frozen(Color.FromArgb(48, 255, 255, 255));
-        public static readonly Brush ControlPressed = Frozen(Color.FromArgb(22, 255, 255, 255));
-        public static readonly Brush On = Frozen(Color.FromArgb(235, 255, 255, 255));
-        public static readonly Brush OnText = Frozen(Color.FromArgb(255, 20, 20, 24));
-        public static readonly Brush Divider = Frozen(Color.FromArgb(28, 255, 255, 255));
+        /// <summary>
+        /// Light theme (notch.ini [Notch] Theme=Light): a light surface with dark text. Read once at
+        /// start-up (the colours below are built from it), so switching restarts Notch.
+        /// Declared first: static fields are set up in order.
+        /// </summary>
+        public static readonly bool Light = Notch.Core.Settings.Get("Notch", "Theme", "Dark").Equals("Light", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>The text colour at an alpha: white on the dark theme, near-black on the light one.</summary>
+        public static Color Ink(byte alpha) { return Light ? Color.FromArgb(alpha, 0x1C, 0x1C, 0x1E) : Color.FromArgb(alpha, 255, 255, 255); }
+
+        /// <summary>A colour for each theme.</summary>
+        public static Color Pick(Color dark, Color light) { return Light ? light : dark; }
+
+        public static readonly Brush Text = Frozen(Ink(255));
+        public static readonly Brush TextSecondary = Frozen(Ink(178));
+        public static readonly Brush TextFaint = Frozen(Ink(110));
+        public static readonly Brush Control = Frozen(Ink(30));
+        public static readonly Brush ControlHover = Frozen(Ink(48));
+        public static readonly Brush ControlPressed = Frozen(Ink(22));
+        public static readonly Brush On = Frozen(Light ? Color.FromArgb(235, 0x1C, 0x1C, 0x1E) : Color.FromArgb(235, 255, 255, 255));
+        public static readonly Brush OnText = Frozen(Light ? Colors.White : Color.FromArgb(255, 20, 20, 24));
+        public static readonly Brush Divider = Frozen(Ink(28));
+        /// <summary>Small menus and pop-ups (solid, on top of everything).</summary>
+        public static readonly Brush MenuSurface = Frozen(Pick(Color.FromRgb(28, 28, 30), Color.FromRgb(250, 250, 252)));
         public static readonly Brush Warning = Frozen(Color.FromArgb(255, 255, 120, 110));
 
         /// <summary>12-hour clock (Settings > Clock); set from notch.ini [Notch] TimeFormat.</summary>
@@ -60,7 +75,7 @@ namespace Notch.UI
         public static Brush Surface(int opacity)
         {
             byte a = (byte)Math.Round(Math.Max(0, Math.Min(100, opacity)) * 2.55);
-            return Frozen(Color.FromArgb(a, 0, 0, 0));
+            return Frozen(Light ? Color.FromArgb(a, 0xF5, 0xF5, 0xF7) : Color.FromArgb(a, 0, 0, 0));
         }
 
         /// <summary>
@@ -72,12 +87,12 @@ namespace Notch.UI
         {
             double k = Math.Max(0, Math.Min(100, opacity)) / 100.0;
             if (string.Equals(style, "Graphite", StringComparison.OrdinalIgnoreCase))
-                return Frozen(Color.FromArgb((byte)Math.Round(255 * k), 0x1C, 0x1C, 0x1E));
+                return Frozen(Light ? Color.FromArgb((byte)Math.Round(255 * k), 0xE4, 0xE4, 0xE9) : Color.FromArgb((byte)Math.Round(255 * k), 0x1C, 0x1C, 0x1E));
             if (string.Equals(style, "Glass", StringComparison.OrdinalIgnoreCase))
             {
                 LinearGradientBrush g = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
-                g.GradientStops.Add(new GradientStop(Color.FromArgb((byte)Math.Round(178 * k), 50, 50, 58), 0));
-                g.GradientStops.Add(new GradientStop(Color.FromArgb((byte)Math.Round(212 * k), 16, 16, 20), 1));
+                g.GradientStops.Add(new GradientStop(Light ? Color.FromArgb((byte)Math.Round(222 * k), 255, 255, 255) : Color.FromArgb((byte)Math.Round(178 * k), 50, 50, 58), 0));
+                g.GradientStops.Add(new GradientStop(Light ? Color.FromArgb((byte)Math.Round(240 * k), 234, 234, 240) : Color.FromArgb((byte)Math.Round(212 * k), 16, 16, 20), 1));
                 g.Freeze();
                 return g;
             }
@@ -90,9 +105,10 @@ namespace Notch.UI
         static Brush MakeEdge()
         {
             LinearGradientBrush g = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
-            g.GradientStops.Add(new GradientStop(Color.FromArgb(110, 255, 255, 255), 0));
-            g.GradientStops.Add(new GradientStop(Color.FromArgb(34, 255, 255, 255), 0.45));
-            g.GradientStops.Add(new GradientStop(Color.FromArgb(52, 255, 255, 255), 1));
+            // Light theme: a soft dark rim instead (a light one wouldn't show on a light surface).
+            g.GradientStops.Add(new GradientStop(Light ? Color.FromArgb(46, 0, 0, 0) : Color.FromArgb(110, 255, 255, 255), 0));
+            g.GradientStops.Add(new GradientStop(Light ? Color.FromArgb(22, 0, 0, 0) : Color.FromArgb(34, 255, 255, 255), 0.45));
+            g.GradientStops.Add(new GradientStop(Light ? Color.FromArgb(34, 0, 0, 0) : Color.FromArgb(52, 255, 255, 255), 1));
             g.Freeze();
             return g;
         }
@@ -602,7 +618,7 @@ namespace Notch.UI
         public double Value { get { return value; } }
 
         /// <summary>iOS-style: a thin rounded bar with no thumb (still draggable).</summary>
-        public void UseMinimalStyle() { UseMinimalStyle(5, Ui.Frozen(Color.FromArgb(70, 255, 255, 255)), Ui.Frozen(Color.FromArgb(225, 255, 255, 255))); }
+        public void UseMinimalStyle() { UseMinimalStyle(5, Ui.Frozen(Ui.Ink(70)), Ui.Frozen(Ui.Ink(225))); }
 
         public void UseMinimalStyle(double barHeight, Brush trackBrush, Brush fillBrush)
         {

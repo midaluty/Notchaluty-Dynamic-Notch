@@ -20,8 +20,8 @@ namespace Notch.UI
     sealed class SettingsView : ScrollViewer
     {
         static readonly Brush SwitchOn = Ui.Frozen(Color.FromRgb(0x02, 0x7D, 0xFA)); // as Wi-Fi in Control Center
-        static readonly Brush Card = Ui.Frozen(Color.FromArgb(26, 255, 255, 255));
-        static readonly Brush Tile = Ui.Frozen(Color.FromArgb(46, 255, 255, 255));
+        static readonly Brush Card = Ui.Frozen(Ui.Ink(26));
+        static readonly Brush Tile = Ui.Frozen(Ui.Ink(46));
         static readonly Brush Danger = Ui.Frozen(Color.FromRgb(0xFF, 0x45, 0x3A));
 
         readonly NotchWindow host;
@@ -33,6 +33,8 @@ namespace Notch.UI
         readonly Segmented clock = new Segmented("24-hour", "12-hour");
         readonly Slider roundness = new Slider(), opacity = new Slider();
         readonly Segmented surfaceStyle = new Segmented("Black", "Graphite", "Glass");
+        readonly Segmented theme = new Segmented("Dark", "Light");
+        Pressable restartPill;
         readonly Segmented idleSize = new Segmented("Small", "Medium", "Large");
         readonly Switch edge = new Switch(), floating = new Switch(), idleClock = new Switch(), lyrics = new Switch();
         readonly Switch songPeek = new Switch(), idleLyrics = new Switch(), timerInNotch = new Switch();
@@ -71,7 +73,16 @@ namespace Notch.UI
             onTopHint = (TextBlock)onTopRow.Tag;
 
             // ---- Appearance
+            // Theme: picked at start-up, so a change shows a Restart button beside the choice.
+            restartPill = Pill("\uE72C", "Restart", Ui.Text);
+            restartPill.ToolTip = "Restart Notch to switch theme";
+            restartPill.Visibility = Visibility.Collapsed;
+            restartPill.Click += delegate { Program.Restart(); };
+            StackPanel themeControls = new StackPanel { Orientation = Orientation.Horizontal };
+            themeControls.Children.Add(restartPill);
+            themeControls.Children.Add(theme);
             p.Children.Add(Group("Appearance",
+                SettingRow("\uE793", "Theme", "Dark or light surface and text (restarts Notch)", themeControls),
                 SettingRow("\uE790", "Style", "Glass: a frosted, see-through tint", surfaceStyle),
                 SettingRow("\uE91F", "Roundness", "How rounded the notch and panel corners are", roundness),
                 SettingRow("\uE793", "Opacity", "How see-through the surface is", opacity),
@@ -80,6 +91,12 @@ namespace Notch.UI
             p.Children.Add(Group("Idle notch",
                 SettingRow("\uE740", "Size", "How wide the notch is while idle", idleSize),
                 SettingRow("\uE823", "Show the time", "Off leaves a plain, empty pill", idleClock)));
+            theme.Changed += delegate
+            {
+                if (loading) return;
+                Settings.Set("Notch", "Theme", theme.Value);
+                ShowRestart();
+            };
             surfaceStyle.Changed += delegate
             {
                 if (loading) return;
@@ -248,6 +265,8 @@ namespace Notch.UI
             roundness.Set(Settings.GetInt("Notch", "Roundness", 100));
             opacity.Set((Math.Max(40, Math.Min(100, Settings.GetInt("Notch", "Opacity", 100))) - 40) / 0.6);
             ShowLookValues();
+            theme.Select(Settings.Get("Notch", "Theme", "Dark").Equals("Light", StringComparison.OrdinalIgnoreCase) ? "Light" : "Dark");
+            ShowRestart();
             surfaceStyle.Select(NormalStyle(Settings.Get("Notch", "Style", "Black")));
             edge.Set(Settings.GetBool("Notch", "EdgeHighlight", surfaceStyle.Value == "Glass"));
             floating.Set(Settings.GetInt("Notch", "OffsetY", 0) > 0);
@@ -276,6 +295,12 @@ namespace Notch.UI
         }
 
         // ---------------------------------------------------------------- appearance and hover row
+
+        /// <summary>The Restart button shows while the chosen theme isn't the one Notch started with.</summary>
+        void ShowRestart()
+        {
+            restartPill.Visibility = (theme.Value == "Light") != Ui.Light ? Visibility.Visible : Visibility.Collapsed;
+        }
 
         static string NormalStyle(string v)
         {
@@ -521,7 +546,7 @@ namespace Notch.UI
                 Cursor = Cursors.Hand;
                 Focusable = true;
                 FocusVisualStyle = null;
-                Child = new Border { Width = 22, Height = 22, CornerRadius = new CornerRadius(11), Background = Ui.Text, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(2, 0, 0, 0), RenderTransform = knob };
+                Child = new Border { Width = 22, Height = 22, CornerRadius = new CornerRadius(11), Background = Brushes.White, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(2, 0, 0, 0), RenderTransform = knob };
                 MouseLeftButtonUp += (s, e) => { if (IsEnabled) Flip(); e.Handled = true; };
                 KeyDown += (s, e) => { if (IsEnabled && (e.Key == Key.Space || e.Key == Key.Enter)) { Flip(); e.Handled = true; } };
                 ShowAs(false);

@@ -194,8 +194,8 @@ namespace Notch.UI.Tabs
         const int Capacity = 60;
         readonly List<double> points = new List<double>();
 
-        static readonly Pen GridPen = FrozenPen(Color.FromArgb(22, 255, 255, 255), 1);
-        static readonly Pen LinePen = FrozenPen(Color.FromArgb(235, 255, 255, 255), 1.4);
+        static readonly Pen GridPen = FrozenPen(Ui.Ink(22), 1);
+        static readonly Pen LinePen = FrozenPen(Ui.Ink(235), 1.4);
         static readonly Brush AreaFill = MakeFill();
 
         static Pen FrozenPen(Color c, double w)
@@ -208,7 +208,7 @@ namespace Notch.UI.Tabs
         static Brush MakeFill()
         {
             // A flat translucent fill: looks the same as a gradient here and costs less to redraw.
-            SolidColorBrush b = new SolidColorBrush(Color.FromArgb(46, 255, 255, 255));
+            SolidColorBrush b = new SolidColorBrush(Ui.Ink(46));
             b.Freeze();
             return b;
         }
