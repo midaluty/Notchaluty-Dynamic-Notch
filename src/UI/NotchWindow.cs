@@ -287,7 +287,7 @@ namespace Notch.UI
             statsTimer.Tick += delegate { RefreshStats(); };
             alertTimer.Tick += delegate { EndAlert(); };
             Weather.Updated += delegate { UpdateWeatherText(); };
-            Media.Changed += delegate { UpdateMusic(false); CheckSongPeek(); if (idleLyricsOn) Lyrics.Request(Dispatcher); UpdateActivities(); };
+            Media.Changed += delegate { UpdateMusic(false); if (playingText != null && state != State.Idle && Shows("playing")) UpdatePlayingText(); CheckSongPeek(); if (idleLyricsOn) Lyrics.Request(Dispatcher); UpdateActivities(); };
             Lyrics.Changed += delegate { UpdateActivities(); };
             ClockService.Changed += delegate { UpdateActivities(); };
             activityTick.Tick += delegate { UpdateActivityText(); ScheduleActivityTick(); };
@@ -760,12 +760,26 @@ namespace Notch.UI
             stats["weather"] = Stat(weatherSymbol, weatherText, "Weather");
             dateText = Ui.Label("", 12.5, Ui.Text);
             stats["date"] = Stat(Ui.Glyph(Ui.GCalendar, 12, Ui.TextSecondary), dateText, "Today's date");
+            gpuText = Ui.Label("\u2013", 12.5, Ui.Text);
+            stats["gpu"] = Stat(Ui.Glyph("\uE950", 12, Ui.TextSecondary), gpuText, "GPU usage (the busiest GPU)");
+            diskText = Ui.Label("\u2013", 12.5, Ui.Text);
+            stats["disk"] = Stat(Ui.Glyph("\uEDA2", 12, Ui.TextSecondary), diskText, "Disk activity");
+            eventText = Ui.Label("", 12.5, Ui.Text);
+            eventText.MaxWidth = 150;
+            stats["event"] = Stat(Ui.Glyph(Ui.GBell, 12, Ui.TextSecondary), eventText, "Next calendar item today");
+            playingText = Ui.Label("", 12.5, Ui.Text);
+            playingText.MaxWidth = 150;
+            stats["playing"] = Stat(Ui.Glyph(Ui.GMusic, 12, Ui.TextSecondary), playingText, "Now playing");
             LayoutHoverRow();
             UpdateWeatherText();
         }
 
         readonly System.Collections.Generic.Dictionary<string, FrameworkElement> stats = new System.Collections.Generic.Dictionary<string, FrameworkElement>();
-        TextBlock dateText;
+        TextBlock dateText, gpuText, diskText, eventText, playingText;
+        bool slowStatsBusy;
+
+        /// <summary>True if one of the hover row's spots shows this item.</summary>
+        static bool Shows(string key) { return Array.IndexOf(HoverItems(), key) >= 0; }
 
         /// <summary>The hover row's four spots, left to right: notch.ini [Notch] HoverItems, e.g. cpu,ram,battery,weather.</summary>
         public static string[] HoverItems()
@@ -1237,6 +1251,7 @@ namespace Notch.UI
         void RefreshStats()
         {
             SystemStats.SampleIfStale();
+            RefreshExtraStats();
             if (dateText != null) dateText.Text = DateTime.Now.ToString("ddd d", CultureInfo.CurrentCulture);
             cpuText.Text = double.IsNaN(SystemStats.Cpu) ? "–" : Math.Round(SystemStats.Cpu) + "%";
             ramText.Text = double.IsNaN(SystemStats.Ram) ? "–" : Math.Round(SystemStats.Ram) + "%";
@@ -1259,6 +1274,69 @@ namespace Notch.UI
                 t.Tick += delegate { t.Stop(); if (state != State.Idle) RefreshStats(); };
                 t.Start();
             }
+        }
+
+        /// <summary>The hover row's optional items; GPU and disk are only read if a spot shows them.</summary>
+        void RefreshExtraStats()
+        {
+            if (Shows("event")) UpdateEventText();
+            if (Shows("playing")) UpdatePlayingText();
+            bool gpu = Shows("gpu"), disk = Shows("disk");
+            if ((gpu || disk) && !slowStatsBusy) RefreshSlowStats(gpu, disk);
+        }
+
+        /// <summary>GPU and disk come from performance counters: read them off the UI thread.</summary>
+        async void RefreshSlowStats(bool gpu, bool disk)
+        {
+            slowStatsBusy = true;
+            System.Collections.Generic.List<GpuInfo> gpus = null;
+            double diskActive = double.NaN;
+            try
+            {
+                await System.Threading.Tasks.Task.Run(() =>
+                {
+                    if (gpu) { try { gpus = GpuStats.Sample(); } catch (Exception) { gpus = null; } }
+                    if (disk) diskActive = DiskStats.Sample();
+                });
+            }
+            finally { slowStatsBusy = false; }
+            if (gpu)
+            {
+                double top = double.NaN, temp = double.NaN;
+                if (gpus != null)
+                    foreach (GpuInfo g in gpus)
+                    {
+                        if (!double.IsNaN(g.Usage) && (double.IsNaN(top) || g.Usage > top)) top = g.Usage;
+                        if (!double.IsNaN(g.TempC) && (double.IsNaN(temp) || g.TempC > temp)) temp = g.TempC;
+                    }
+                gpuText.Text = double.IsNaN(top) ? "\u2013" : Math.Round(top) + "%";
+                ((FrameworkElement)gpuText.Parent).ToolTip = gpus == null || gpus.Count == 0 ? "GPU: not available"
+                    : "GPU usage (the busiest GPU)" + (double.IsNaN(temp) ? "" : ", " + Math.Round(Weather.Unit == "F" ? temp * 9 / 5 + 32 : temp) + " \u00B0" + Weather.Unit);
+            }
+            if (disk) diskText.Text = double.IsNaN(diskActive) ? "\u2013" : Math.Round(diskActive) + "%";
+        }
+
+        /// <summary>The next timed calendar item today (e.g. "14:30 Dentist"), or a faint "Nothing today".</summary>
+        void UpdateEventText()
+        {
+            DateTime now = DateTime.Now;
+            Notch.Services.CalendarItem next = null;
+            foreach (Notch.Services.CalendarItem i in CalendarStore.On(now.Date))
+            {
+                if (i.Time.Length == 0 || i.When < now) continue;
+                if (next == null || i.When < next.When) next = i;
+            }
+            eventText.Text = next == null ? "Nothing today" : Ui.Time(next.When) + "  " + next.Text;
+            eventText.Foreground = next == null ? Ui.TextFaint : Ui.Text;
+            ((FrameworkElement)eventText.Parent).ToolTip = next == null ? "No more timed items in the calendar today" : next.Text + " at " + Ui.Time(next.When);
+        }
+
+        void UpdatePlayingText()
+        {
+            bool has = Media.HasSession && Media.Title.Length > 0;
+            playingText.Text = has ? Media.Title : "Nothing playing";
+            playingText.Foreground = has ? Ui.Text : Ui.TextFaint;
+            ((FrameworkElement)playingText.Parent).ToolTip = has ? Media.Title + (Media.Artist.Length > 0 ? " - " + Media.Artist : "") : "Nothing playing";
         }
 
         void UpdateWeatherText()

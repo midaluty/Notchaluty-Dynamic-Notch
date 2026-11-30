@@ -42,8 +42,8 @@ namespace Notch.UI
         readonly Segmented units = new Segmented("°C", "°F"), weatherEvery = new Segmented("15 min", "30 min", "1 hr");
         readonly Switch showClaude = new Switch(), showChatGpt = new Switch();
         readonly Segmented aiEvery = new Segmented("1 min", "2 min", "5 min", "10 min");
-        static readonly string[] HoverKeys = { "cpu", "ram", "battery", "weather", "date", "none" };
-        static readonly string[] HoverNames = { "CPU", "RAM", "Battery", "Weather", "Date", "Nothing" };
+        static readonly string[] HoverKeys = { "cpu", "ram", "gpu", "disk", "battery", "weather", "date", "event", "playing", "none" };
+        static readonly string[] HoverNames = { "CPU", "RAM", "GPU", "Disk", "Battery", "Weather", "Date", "Next event", "Now playing", "Nothing" };
         FrameworkElement onTopRow, notesRow;
         TextBlock onTopHint, notesHint;
         Pressable notesReset;
@@ -308,8 +308,9 @@ namespace Notch.UI
         void ShowHoverSpot(int i, string key)
         {
             int k = Array.IndexOf(HoverKeys, key);
-            ((TextBlock)hoverSpots[i].Child).Text = HoverNames[k < 0 ? 5 : k];
-            ((TextBlock)hoverSpots[i].Child).Foreground = k < 0 || k == 5 ? Ui.TextFaint : Ui.Text;
+            int none = HoverKeys.Length - 1;
+            ((TextBlock)hoverSpots[i].Child).Text = HoverNames[k < 0 ? none : k];
+            ((TextBlock)hoverSpots[i].Child).Foreground = k < 0 || k == none ? Ui.TextFaint : Ui.Text;
         }
 
         /// <summary>Picks what a hover-row spot shows; an item already in another spot swaps places.</summary>
