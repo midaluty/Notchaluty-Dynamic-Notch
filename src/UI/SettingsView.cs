@@ -87,6 +87,8 @@ namespace Notch.UI
                 Settings.Set("Notch", "EdgeHighlight", surfaceStyle.Value == "Glass" ? "1" : "0");
                 edge.Set(surfaceStyle.Value == "Glass");
                 host.ApplySettings();
+                if (surfaceStyle.Value == "Glass" && NotchWindow.GlassNeedsRestart)
+                    host.ShowMessage("Restart Notch for smooth Glass", "Glass animates smoothly once Notch restarts (it draws with the GPU then). Quit Notch below, then open it again.", null, null);
             };
             edge.Changed += delegate { if (!loading) { Settings.Set("Notch", "EdgeHighlight", edge.On ? "1" : "0"); host.ApplySettings(); } };
             floating.Changed += delegate { if (!loading) { Settings.Set("Notch", "OffsetY", floating.On ? "8" : "0"); host.ApplySettings(); } };

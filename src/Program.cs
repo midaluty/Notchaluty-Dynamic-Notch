@@ -38,7 +38,10 @@ namespace Notch
 
                 // Software rendering is the default: for this small see-through window it used less CPU and far less
                 // memory than WPF's GPU path (which reserved ~350 MB on this PC). Rendering=GPU switches back.
-                if (!Settings.Get("Notch", "Rendering", "Software").Equals("GPU", StringComparison.OrdinalIgnoreCase))
+                // The Glass style draws the notch window on the GPU instead (see NotchWindow.ApplyRenderMode),
+                // so the process isn't locked to software then.
+                if (!Settings.Get("Notch", "Rendering", "Software").Equals("GPU", StringComparison.OrdinalIgnoreCase) &&
+                    !Settings.Get("Notch", "Style", "Black").Equals("Glass", StringComparison.OrdinalIgnoreCase))
                     System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
 
                 string font = Settings.Get("Notch", "Font", "");

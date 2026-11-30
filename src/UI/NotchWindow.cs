@@ -53,7 +53,7 @@ namespace Notch.UI
         int shapeQuiet;
         string placedShape = "";
         readonly System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<DateTime, BlurShape>> shapeHistory = new System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<DateTime, BlurShape>>();
-        const int ShapeLagMs = 80;
+        const int ShapeLagMs = 24;
         double PanelRadius { get { return Math.Round(26 * roundness); } }
         const int MorphMs = 380, FadeMs = 180;
         const double EdgeInset = 20, StatGap = 18; // hover row: distance from the notch's ends, and between items
@@ -332,6 +332,7 @@ namespace Notch.UI
             UpdateClock();
             Ui.Animate(timeText, OpacityProperty, alertTimer.IsEnabled || (state == State.Idle && !idleClock) ? 0 : 1, 0);
             if (hwnd != IntPtr.Zero) { EnsureZOrder(); Reposition(); SetupFullscreenHook(); }
+            ApplyRenderMode();
             UpdateGlass();
         }
 
@@ -344,6 +345,27 @@ namespace Notch.UI
             body.BorderBrush = edgeOn ? Ui.EdgeHighlight : null;
             // No line along the top where the notch meets the screen edge.
             body.BorderThickness = edgeOn ? new Thickness(1, offsetY > 0 || glassOn ? 1 : 0, 1, 1) : new Thickness(0);
+        }
+
+        /// <summary>
+        /// Glass draws this window on the GPU: in software the notch's frames reached the screen
+        /// later than Windows moved the blur, so the blur showed ahead of the surface while it
+        /// morphed. Other styles keep software drawing (lighter for this window). Only possible
+        /// when the process wasn't started in software-only mode (see Program; a restart applies it).
+        /// </summary>
+        void ApplyRenderMode()
+        {
+            HwndSource src = hwnd == IntPtr.Zero ? null : HwndSource.FromHwnd(hwnd);
+            if (src == null || src.CompositionTarget == null) return;
+            bool gpu = glassOn || Settings.Get("Notch", "Rendering", "Software").Equals("GPU", StringComparison.OrdinalIgnoreCase);
+            RenderMode want = gpu ? RenderMode.Default : RenderMode.SoftwareOnly;
+            if (src.CompositionTarget.RenderMode != want) src.CompositionTarget.RenderMode = want;
+        }
+
+        /// <summary>True when Glass can't use the GPU until Notch restarts (it started in software-only mode).</summary>
+        public static bool GlassNeedsRestart
+        {
+            get { return RenderOptions.ProcessRenderMode == RenderMode.SoftwareOnly; }
         }
 
         /// <summary>Glass style: Windows blurs what's behind the notch (only within its shape).</summary>
@@ -384,6 +406,7 @@ namespace Notch.UI
 
         void Unhook()
         {
+            lastShapeFrame = DateTime.MinValue;
             if (!shapeHooked) return;
             shapeHooked = false;
             CompositionTarget.Rendering -= OnShapeFrame;
@@ -393,6 +416,7 @@ namespace Notch.UI
         {
             if (backdrop != null) backdrop.Hide();
             placedShape = "";
+            hasPlacedBlur = false;
         }
 
         /// <summary>
@@ -426,6 +450,10 @@ namespace Notch.UI
             // moves, the blur covers only what the surface has covered for the whole of the last
             // ShapeLagMs, and what it will still cover ShapeLagMs ahead at its current speed.
             DateTime now = DateTime.UtcNow;
+            // A long gap since the last frame (the UI was busy, e.g. building the panel): the layout
+            // has jumped ahead and the drawing will take a while to show it. Hold the blur back.
+            if (lastShapeFrame != DateTime.MinValue && (now - lastShapeFrame).TotalMilliseconds > 45) blurHoldFrames = Math.Max(blurHoldFrames, BlurHoldFrames);
+            lastShapeFrame = now;
             shapeHistory.Add(new System.Collections.Generic.KeyValuePair<DateTime, BlurShape>(now, cur));
             int drop = 0;
             while (drop < shapeHistory.Count - 1 && (now - shapeHistory[drop + 1].Key).TotalMilliseconds >= ShapeLagMs) drop++;
@@ -449,16 +477,43 @@ namespace Notch.UI
             }
             // History covering at least ShapeLagMs of standing still: the exact shape.
             settled = settled && (now - shapeHistory[0].Key).TotalMilliseconds >= ShapeLagMs * 0.9;
+            // Just after the panel opens or a tab is shown, the first frames take longer to draw
+            // (new content): don't let the blur grow past where it was until they're on screen.
+            if (blurHoldFrames > 0) blurHoldFrames--;
+            if ((blurHoldFrames > 0 || now < blurHoldUntil) && hasPlacedBlur)
+            {
+                blur.L = Math.Max(blur.L, placedBlur.L); blur.T = Math.Max(blur.T, placedBlur.T);
+                blur.R = Math.Min(blur.R, placedBlur.R); blur.B = Math.Min(blur.B, placedBlur.B);
+                blur.TopR = Math.Max(blur.TopR, placedBlur.TopR); blur.BotR = Math.Max(blur.BotR, placedBlur.BotR);
+                settled = false;
+            }
 
             string key = blur.L + "," + blur.T + "," + blur.R + "," + blur.B + "," + blur.TopR + "," + blur.BotR + (settled ? "" : "~");
-            if (blur.R - blur.L <= 0 || blur.B - blur.T <= 0) HideBlur();
+            if (blur.R - blur.L <= 0 || blur.B - blur.T <= 0) { HideBlur(); hasPlacedBlur = false; }
             else if (key != placedShape || restackGlass)
             {
                 backdrop.Place(hwnd, blur.L, blur.T, blur.R - blur.L, blur.B - blur.T, blur.TopR, blur.BotR, true, !settled);
                 placedShape = key;
+                placedBlur = blur;
+                hasPlacedBlur = true;
                 restackGlass = false;
             }
             if (shapeQuiet > 20 && settled) Unhook(); // still for about a third of a second
+        }
+
+        BlurShape placedBlur;
+        bool hasPlacedBlur;
+        DateTime blurHoldUntil, lastShapeFrame = DateTime.MinValue;
+        int blurHoldFrames;
+        const int BlurHoldMs = 120, BlurHoldFrames = 8;
+
+        /// <summary>New content is about to be drawn (panel opening, tab shown): hold the blur back for a moment.</summary>
+        void HoldBlur()
+        {
+            if (!glassOn) return;
+            blurHoldUntil = DateTime.UtcNow.AddMilliseconds(BlurHoldMs);
+            blurHoldFrames = BlurHoldFrames;
+            KickShape();
         }
 
         static bool Same(BlurShape a, BlurShape b)
@@ -524,6 +579,7 @@ namespace Notch.UI
             EnsureZOrder();
             Reposition();
             SetupFullscreenHook();
+            ApplyRenderMode();
             UpdateGlass();
             ClipboardHistory.Start(hwnd, Dispatcher); // recent copies for the Notes tab (memory only)
         }
@@ -586,6 +642,9 @@ namespace Notch.UI
 
         void SetWindowCompact(bool compact, bool force)
         {
+            // Glass: stay full size. Growing the window as the panel opens delays its first frames,
+            // and the blur (which Windows moves at once) would get ahead of the surface.
+            if (glassOn) compact = false;
             double h = compact ? offsetY + notchHeight + Ear + 6 : offsetY + notchHeight + maxPanelHeight + EdgeMargin;
             if (force || Math.Abs(Height - h) > 0.5) Height = h;
         }
@@ -804,6 +863,7 @@ namespace Notch.UI
 
         void OpenPanel(bool instant)
         {
+            HoldBlur();
             Activate(); // so Esc, text boxes and "click outside to close" work
             collapseBodyTimer.Stop();
             trimTimer.Stop();
@@ -1467,6 +1527,7 @@ namespace Notch.UI
             view.HorizontalAlignment = HorizontalAlignment.Left;
             view.VerticalAlignment = VerticalAlignment.Top;
             if (view == currentView) return;
+            HoldBlur();
 
             FrameworkElement old = currentView;
             currentView = view;

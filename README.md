@@ -203,7 +203,7 @@ Every reading below comes from a supported Windows API or a documented service. 
 | Music | `Windows.Media.Control` (Global System Media Transport Controls): events, plus a check every 4 s (Windows doesn't always send the events, so a song, play/pause or a newly opened player could otherwise be missed) | "Nothing playing". Missing details show as "Unknown title/artist" and "Duration unavailable". |
 | Shuffle | Windows media sessions | A small dot under the icon while shuffle is on; dimmed if the player doesn't support it. There's no queue button: Windows doesn't share the queue with other apps. |
 | Lyrics | [LRCLIB](https://lrclib.net) (title, artist, album and length), since players don't share their own lyrics | The button stays hidden. With the lyrics open: "No lyrics for this song", or "Lyrics are offline" (tried again after 30 s) |
-| Glass blur | `SetWindowCompositionAttribute` (blur behind), limited to the notch's shape with a window region | A see-through tint without blur |
+| Glass blur | `SetWindowCompositionAttribute` (blur behind) on click-through windows below the notch, stepped along its rounded corners. Glass draws the notch with the GPU so the blur keeps pace with its animations; that uses more memory (about 100 MB instead of about 12 MB). Switching to Glass takes effect fully after a restart | A see-through tint without blur |
 
 ### Weather setup
 
