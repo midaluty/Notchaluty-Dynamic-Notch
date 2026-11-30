@@ -182,7 +182,7 @@ namespace Notch.UI.Tabs
             TextBlock title = Ui.Label("Clipboard", 14, Ui.Text, FontWeights.Bold);
             title.Margin = new Thickness(2, 0, 0, 0);
             head.Children.Add(title);
-            Pressable clear = new Pressable { Height = 24, CornerRadius = new CornerRadius(12), Padding = new Thickness(9, 0, 9, 0), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Child = Ui.Label("Clear", 11.5, Ui.TextSecondary, FontWeights.Bold), ToolTip = "Clear this list (it's never saved to disk)" };
+            Pressable clear = new Pressable { Height = 24, CornerRadius = new CornerRadius(12), Padding = new Thickness(9, 0, 9, 0), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Child = Ui.Label("Clear", 11.5, Ui.TextSecondary, FontWeights.Bold), ToolTip = "Clear everything that isn't pinned (only pins are saved to disk)" };
             clear.SetColors(Brushes.Transparent, Ui.Control);
             clear.Click += delegate { ClipboardHistory.Clear(); };
             head.Children.Add(clear);
@@ -253,7 +253,8 @@ namespace Notch.UI.Tabs
             Pressable row = new Pressable { CornerRadius = new CornerRadius(10), Padding = new Thickness(8, 6, 4, 6), Margin = new Thickness(0, 0, 0, 4), Child = g };
             row.SetColors(Ui.Frozen(Color.FromArgb(14, 255, 255, 255)), Ui.Control);
             string full = e.Kind == ClipboardHistory.Kind.Image ? "Picture (only a preview is kept)" : e.Text.Length > 400 ? e.Text.Substring(0, 400) + "…" : e.Text;
-            row.ToolTip = full + "\n\nClick to copy again";
+            row.ToolTip = full + "\n\nClick to copy again" + (e.Pinned ? "\nPinned: kept at the top and between restarts" : "");
+            if (e.Pinned) row.SetColors(Ui.Frozen(Color.FromArgb(30, 255, 255, 255)), Ui.ControlHover);
             row.Click += delegate { ClipboardHistory.CopyBack(e); };
 
             if (e.Kind != ClipboardHistory.Kind.Image)
@@ -263,8 +264,18 @@ namespace Notch.UI.Tabs
                 Pressable insert = new Pressable { Width = 24, Height = 24, CornerRadius = new CornerRadius(12), Child = arrow, VerticalAlignment = VerticalAlignment.Top, ToolTip = "Add to the note", Margin = new Thickness(4, -2, 0, 0) };
                 insert.SetColors(Brushes.Transparent, Ui.ControlHover);
                 insert.Click += delegate { InsertIntoNote(e); };
-                Grid.SetColumn(insert, 1);
-                g.Children.Add(insert);
+                // Pin: keeps it at the top, and between restarts.
+                ClipboardHistory.Entry entry = e;
+                TextBlock pinIcon = Ui.Glyph(e.Pinned ? "\uE77A" : "\uE718", 11, e.Pinned ? Ui.Text : Ui.TextSecondary);
+                Pressable pin = new Pressable { Width = 24, Height = 24, CornerRadius = new CornerRadius(12), Child = pinIcon, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(2, -2, 0, 0) };
+                pin.ToolTip = e.Pinned ? "Unpin" : ClipboardHistory.CanPin ? "Pin: keep it at the top, and after restarts (saved to disk)" : "Up to 10 pins: unpin one first";
+                pin.SetColors(Brushes.Transparent, Ui.ControlHover);
+                pin.Click += delegate { ClipboardHistory.SetPinned(entry, !entry.Pinned); };
+                StackPanel buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
+                buttons.Children.Add(pin);
+                buttons.Children.Add(insert);
+                Grid.SetColumn(buttons, 1);
+                g.Children.Add(buttons);
             }
             return row;
         }

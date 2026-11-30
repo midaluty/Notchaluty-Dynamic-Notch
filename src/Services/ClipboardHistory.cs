@@ -15,7 +15,11 @@ namespace Notch.Services
     /// tab. Event-driven: Windows tells the notch window when the clipboard changes
     /// (AddClipboardFormatListener), so nothing polls.
     ///
-    /// Privacy: kept in memory only (never written to disk) and cleared when Notch closes. Copies
+    /// Pins: items you pin stay at the top, aren't pushed out by new copies or cleared, and are
+    /// kept between restarts in %LOCALAPPDATA%\NotchIsland\clipboard-pins.txt (text and files only).
+    ///
+    /// Privacy: everything you haven't pinned is kept in memory only (never written to disk) and
+    /// cleared when Notch closes. Copies
     /// that apps mark as private (password managers set "ExcludeClipboardContentFromMonitorProcessing"
     /// or CanIncludeInClipboardHistory = 0, the same markers Windows' own clipboard history obeys)
     /// are never recorded.
@@ -31,11 +35,13 @@ namespace Notch.Services
             public BitmapSource Image;        // small preview for pictures
             public int ImageWidth, ImageHeight;
             public DateTime At;
+            public bool Pinned;
         }
 
         public static readonly List<Entry> Items = new List<Entry>();
         public static event EventHandler Changed;
-        const int Max = 15, MaxText = 20000;
+        const int Max = 15, MaxText = 20000, MaxPins = 10;
+        static readonly string PinsFile = Path.Combine(Notch.Core.Settings.DataFolder, "clipboard-pins.txt");
 
         static Dispatcher ui;
         static bool selfCopy;                 // ignore the change we cause when re-copying an item
@@ -43,6 +49,7 @@ namespace Notch.Services
         public static void Start(IntPtr hwnd, Dispatcher dispatcher)
         {
             ui = dispatcher;
+            LoadPins();
             HwndSource src = HwndSource.FromHwnd(hwnd);
             if (src == null || !AddClipboardFormatListener(hwnd)) return;
             src.AddHook(Hook);
@@ -103,10 +110,12 @@ namespace Notch.Services
             catch (Exception) { return; }
             if (e == null) return;
             e.At = DateTime.Now;
+            // Already pinned: it stays where it is.
+            if (e.Kind != Kind.Image && Items.Exists(x => x.Pinned && x.Kind == e.Kind && x.Text == e.Text)) return;
             // Copying the same thing again moves it to the top instead of adding a duplicate.
-            Items.RemoveAll(x => x.Kind == e.Kind && x.Kind != Kind.Image && x.Text == e.Text);
-            Items.Insert(0, e);
-            while (Items.Count > Max) Items.RemoveAt(Items.Count - 1);
+            Items.RemoveAll(x => !x.Pinned && x.Kind == e.Kind && x.Kind != Kind.Image && x.Text == e.Text);
+            Items.Insert(PinCount, e);
+            TrimUnpinned();
             if (Changed != null) Changed(null, EventArgs.Empty);
         }
 
@@ -137,19 +146,81 @@ namespace Notch.Services
                 }
                 else return false; // only a preview of pictures is kept
                 selfCopy = true;
-                Items.Remove(e);
-                e.At = DateTime.Now;
-                Items.Insert(0, e);
+                if (!e.Pinned)
+                {
+                    Items.Remove(e);
+                    e.At = DateTime.Now;
+                    Items.Insert(PinCount, e);
+                }
                 if (Changed != null) Changed(null, EventArgs.Empty);
                 return true;
             }
             catch (Exception) { return false; }
         }
 
+        /// <summary>Clears everything that isn't pinned.</summary>
         public static void Clear()
         {
-            Items.Clear();
+            Items.RemoveAll(x => !x.Pinned);
             if (Changed != null) Changed(null, EventArgs.Empty);
+        }
+
+        // ---------------------------------------------------------------- pins
+
+        static int PinCount { get { return Items.FindAll(x => x.Pinned).Count; } }
+        public static bool CanPin { get { return PinCount < MaxPins; } }
+
+        static void TrimUnpinned()
+        {
+            int unpinned = Items.Count - PinCount;
+            for (int i = Items.Count - 1; i >= 0 && unpinned > Max; i--)
+                if (!Items[i].Pinned) { Items.RemoveAt(i); unpinned--; }
+        }
+
+        /// <summary>Pins (keeps at the top, and between restarts) or unpins an item. Not for pictures.</summary>
+        public static void SetPinned(Entry e, bool pinned)
+        {
+            if (e.Kind == Kind.Image || e.Pinned == pinned) return;
+            if (pinned && !CanPin) return;
+            Items.Remove(e);
+            e.Pinned = pinned;
+            // Right after the other pins: a new pin goes last among them, an unpinned item to the top of the rest.
+            Items.Insert(PinCount, e);
+            TrimUnpinned();
+            SavePins();
+            if (Changed != null) Changed(null, EventArgs.Empty);
+        }
+
+        // One pin per line: "T|" or "F|" then the text in Base64 (UTF-8), so line breaks survive.
+        static void LoadPins()
+        {
+            try
+            {
+                if (!File.Exists(PinsFile)) return;
+                foreach (string line in File.ReadAllLines(PinsFile))
+                {
+                    if (line.Length < 3 || line[1] != '|') continue;
+                    Kind k = line[0] == 'F' ? Kind.Files : Kind.Text;
+                    string text = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(line.Substring(2)));
+                    if (text.Length == 0 || PinCount >= MaxPins) continue;
+                    Items.Insert(PinCount, new Entry { Kind = k, Text = text, Pinned = true, At = DateTime.Now });
+                }
+            }
+            catch (Exception) { }
+        }
+
+        static void SavePins()
+        {
+            try
+            {
+                List<string> lines = new List<string>();
+                foreach (Entry e in Items)
+                    if (e.Pinned) lines.Add((e.Kind == Kind.Files ? "F|" : "T|") + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(e.Text)));
+                Directory.CreateDirectory(Path.GetDirectoryName(PinsFile));
+                if (lines.Count == 0) { if (File.Exists(PinsFile)) File.Delete(PinsFile); }
+                else File.WriteAllLines(PinsFile, lines);
+            }
+            catch (Exception) { }
         }
 
         [DllImport("user32.dll", SetLastError = true)]
