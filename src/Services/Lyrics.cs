@@ -49,8 +49,22 @@ namespace Notch.Services
 
         sealed class Result { public List<Line> Lines; public bool Synced; public Status State; }
 
-        /// <summary>Settings > Music in the notch > Lyrics (on by default).</summary>
-        public static bool Enabled { get { return Settings.GetBool("Music", "Lyrics", true); } }
+        /// <summary>Settings > Music in the notch > Lyrics (on by default). Read once; ReloadSetting re-reads it.</summary>
+        public static bool Enabled
+        {
+            get
+            {
+                if (!enabled.HasValue) enabled = Settings.GetBool("Music", "Lyrics", true);
+                return enabled.Value;
+            }
+        }
+        static bool? enabled;
+
+        /// <summary>notch.ini changed (Settings, or Reload): read the setting again.</summary>
+        public static void ReloadSetting() { enabled = null; }
+
+        /// <summary>Lines light up this much before their time, so the highlight lands as they start.</summary>
+        public const int LeadMs = 250;
 
         /// <summary>True when the current song has lyrics ready to show.</summary>
         public static bool Available { get { return State == Status.Found && Lines != null && Lines.Count > 0 && ForKey == KeyFor(Media.Title, Media.Artist); } }
@@ -114,7 +128,7 @@ namespace Notch.Services
         {
             if (!Synced || Lines == null) return -1;
             // A little ahead, so the highlight lands as the line starts rather than just after.
-            position += TimeSpan.FromMilliseconds(250);
+            position += TimeSpan.FromMilliseconds(LeadMs);
             int lo = 0, hi = Lines.Count - 1, found = -1;
             while (lo <= hi)
             {

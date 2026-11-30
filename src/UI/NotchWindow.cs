@@ -287,6 +287,7 @@ namespace Notch.UI
             musicCoverOn = Settings.GetBool("Notch", "MusicCover", true);
             musicBarsOn = Settings.GetBool("Notch", "MusicBars", true);
             musicTint = Settings.GetBool("Notch", "MusicBarsTint", false);
+            Lyrics.ReloadSetting();
             autoHide = Settings.GetBool("Notch", "AutoHide", true);
             // Auto-hide needs the notch above other windows: otherwise a maximised app (which
             // reaches the top edge when the taskbar auto-hides) covers the hover strip.

@@ -127,6 +127,7 @@ namespace Notch.UI
             {
                 if (loading) return;
                 Settings.Set("Music", "Lyrics", lyrics.On ? "1" : "0");
+                Lyrics.ReloadSetting();
                 Lyrics.Request(Dispatcher); // clears the lyrics when off; looks the song up when on
             };
             musicCover.Changed += delegate { if (!loading) { Settings.Set("Notch", "MusicCover", musicCover.On ? "1" : "0"); host.ApplySettings(); } };

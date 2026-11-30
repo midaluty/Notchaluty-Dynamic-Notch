@@ -54,7 +54,8 @@ namespace Notch.UI.Tabs
         int currentLine = -2;
         double manualOffset;               // mouse-wheel scrolling of the lyrics
         DateTime manualUntil;              // synced lyrics follow the song again after this
-        readonly DispatcherTimer lyricsTick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+        // Wakes when the next line starts (not on a fixed beat), and not at all while paused.
+        readonly DispatcherTimer lyricsTick = new DispatcherTimer();
 
         public override double PreferredWidth
         {
@@ -78,7 +79,8 @@ namespace Notch.UI.Tabs
         Pressable shuffle, previous, playPause, next;
         Border shuffleDot;
         bool shownPlaying;
-        readonly DispatcherTimer tick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        // Wakes when the shown second changes (about once a second), and not at all while paused.
+        readonly DispatcherTimer tick = new DispatcherTimer();
 
         // Layout options, set before Build (the Home tab's copy uses a bigger cover and controls, and
         // more room above the progress bar; the Music tab keeps these defaults).
@@ -126,7 +128,10 @@ namespace Notch.UI.Tabs
             progress.ValueChanged += delegate
             {
                 if (!progress.UserChanging && Media.CanSeek && Media.Duration > TimeSpan.Zero)
+                {
                     Media.Seek(TimeSpan.FromTicks((long)(Media.Duration.Ticks * progress.Value / 100)));
+                    UpdateProgress(); // re-time the next update from the new position
+                }
                 else if (progress.UserChanging && Media.Duration > TimeSpan.Zero)
                 {
                     TimeSpan at = TimeSpan.FromTicks((long)(Media.Duration.Ticks * progress.Value / 100));
@@ -198,14 +203,14 @@ namespace Notch.UI.Tabs
             Media.Changed += delegate { Update(); };
             Lyrics.Changed += delegate { UpdateLyrics(); };
             tick.Tick += delegate { UpdateProgress(); };
-            lyricsTick.Tick += delegate { Follow(true); };
+            lyricsTick.Tick += delegate { Follow(true); UpdateLyricsTick(); };
             Update();
             ApplyLyricsLayout();
             UpdateLyrics();
             return layout;
         }
 
-        public override void OnShown() { visible = true; Update(); tick.Start(); bars.Live = true; UpdateLyricsTick(); }
+        public override void OnShown() { visible = true; Update(); bars.Live = true; UpdateLyricsTick(); }
         public override void OnHidden() { visible = false; tick.Stop(); lyricsTick.Stop(); bars.Live = false; }
 
         // ---------------------------------------------------------------- lyrics
@@ -281,10 +286,17 @@ namespace Notch.UI.Tabs
             if (lyricsOpen && LyricsInline && (!Lyrics.Enabled || !Media.HasSession)) SetLyricsOpen(false);
         }
 
+        /// <summary>Schedules the next lyrics step: when the next line starts (or the wheel's pause ends).</summary>
         void UpdateLyricsTick()
         {
-            if (visible && lyricsOpen && LyricsInline && Lyrics.Available && Lyrics.Synced) lyricsTick.Start();
-            else lyricsTick.Stop();
+            lyricsTick.Stop();
+            if (!(visible && lyricsOpen && LyricsInline && Lyrics.Available && Lyrics.Synced && Media.Playing)) return;
+            TimeSpan pos = Media.CurrentPosition;
+            int next = Lyrics.LineAt(pos) + 1;
+            double ms = next < Lyrics.Lines.Count ? (Lyrics.Lines[next].At - pos).TotalMilliseconds - Lyrics.LeadMs + 15 : 5000;
+            if (DateTime.Now < manualUntil) ms = Math.Min(ms, (manualUntil - DateTime.Now).TotalMilliseconds + 15);
+            lyricsTick.Interval = TimeSpan.FromMilliseconds(Math.Max(30, Math.Min(5000, ms)));
+            lyricsTick.Start();
         }
 
         /// <summary>The song or its lyrics changed: rebuild the lines (or show why there are none).</summary>
@@ -441,6 +453,7 @@ namespace Notch.UI.Tabs
             UpdateProgress();
             if (visible) Lyrics.Request(cover.Dispatcher);
             UpdateLyricsButton();
+            UpdateLyricsTick(); // played, paused or seeked: re-time the next line
         }
 
         void SetPlayIcon(bool playing)
@@ -453,8 +466,15 @@ namespace Notch.UI.Tabs
 
         void UpdateProgress()
         {
+            tick.Stop();
             if (!Media.HasSession || progress.UserChanging) return;
             TimeSpan d = Media.Duration, p = Media.CurrentPosition;
+            // Next update just after the shown second changes; none while paused (play/seek calls this again).
+            if (visible && Media.Playing)
+            {
+                tick.Interval = TimeSpan.FromMilliseconds(1000 - p.Milliseconds + 15);
+                tick.Start();
+            }
             if (d > TimeSpan.Zero)
             {
                 if (p > d) p = d;
