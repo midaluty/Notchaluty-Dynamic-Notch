@@ -1077,7 +1077,11 @@ namespace Notch.UI
                 peekGlyph.Visibility = Visibility.Visible;
             }
             peekTitle.Text = Media.Title;
-            peekArtist.Text = Media.Artist.Length > 0 ? "  \u00B7  " + Media.Artist : "";
+            // Apple Music sends "Artist \u2014 Album": the peek shows just the artist.
+            string artist = Media.Artist;
+            int dash = artist.IndexOf(" \u2014 ", StringComparison.Ordinal);
+            if (dash > 0) artist = artist.Substring(0, dash);
+            peekArtist.Text = artist.Length > 0 ? "  \u00B7  " + artist : "";
             peekTitle.MaxWidth = hoverWidth * 0.5;
             peekArtist.MaxWidth = hoverWidth * 0.3;
         }
