@@ -65,7 +65,7 @@ namespace Notch.Services
 
         static Dictionary<string, double> ReadUsage()
         {
-            Dictionary<string, double> busiest = new Dictionary<string, double>();
+            Dictionary<string, double> busiest = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase); // Windows writes the LUID hex in either case
             if (noCounters) return busiest;
             try
             {

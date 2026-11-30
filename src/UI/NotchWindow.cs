@@ -86,8 +86,13 @@ namespace Notch.UI
         static readonly Brush Amber = Ui.Frozen(Color.FromRgb(0xFF, 0xA8, 0x0C)); // as the Clock tab's timer
         readonly TextBlock activityText = Ui.Label("", 13, Amber, FontWeights.SemiBold);
         readonly TranslateTransform activityShift = new TranslateTransform();
-        readonly TextBlock lyricLine = Ui.Label("", 13, Ui.Text, FontWeights.SemiBold);
-        readonly TranslateTransform lyricLineShift = new TranslateTransform();
+        // The idle notch's lyric line: two lines that take turns, so the current one can fade up and
+        // out while the next fades up and in. lyricHost shows or hides both (idle vs hover, alerts).
+        readonly Grid lyricHost = new Grid();
+        readonly TextBlock[] lyricLines = { Ui.Label("", 13, Ui.Text, FontWeights.SemiBold), Ui.Label("", 13, Ui.Text, FontWeights.SemiBold) };
+        readonly TranslateTransform[] lyricShifts = { new TranslateTransform(), new TranslateTransform() };
+        int lyricFront;
+        string lyricShown = "";
         readonly DispatcherTimer activityTick = new DispatcherTimer();
         readonly DispatcherTimer lyricLineTick = new DispatcherTimer();
         StackPanel alertBell, alertPeek;
@@ -220,10 +225,16 @@ namespace Notch.UI
             timeLayer.IsHitTestVisible = false;
             timeLayer.Children.Add(timeText);
             // The idle notch's lyric line sits where the time is (only one of them shows).
-            lyricLine.HorizontalAlignment = HorizontalAlignment.Center;
-            lyricLine.Opacity = 0;
-            lyricLine.RenderTransform = lyricLineShift;
-            timeLayer.Children.Add(lyricLine);
+            lyricHost.Opacity = 0;
+            lyricHost.ClipToBounds = true; // lines rise in from below and out at the top, within the notch
+            for (int i = 0; i < 2; i++)
+            {
+                lyricLines[i].HorizontalAlignment = HorizontalAlignment.Center;
+                lyricLines[i].RenderTransform = lyricShifts[i];
+                lyricLines[i].Opacity = 0;
+                lyricHost.Children.Add(lyricLines[i]);
+            }
+            timeLayer.Children.Add(lyricHost);
             island.Children.Add(timeLayer);
             BuildMusicLayer();
             island.Children.Add(musicLayer);
@@ -547,7 +558,8 @@ namespace Notch.UI
         double TargetWidth()
         {
             if (state == State.Expanded) return PanelWidthFor(currentView);
-            if (state == State.Hover || alertTimer.IsEnabled) return HoverTargetWidth;
+            // Reminders widen the notch; the song-change peek keeps its normal size.
+            if (state == State.Hover || (alertTimer.IsEnabled && !peekShowing)) return HoverTargetWidth;
             double w = idleWidth + (SideSlots ? MusicIdleExtra : 0);
             // A lyric line needs room: as wide as the hover bar (the same each line, so it doesn't jump).
             return lyricsShowing ? Math.Max(w, Math.Min(screenWidth - 2 * (EdgeMargin + Ear), hoverWidth)) : w;
@@ -655,7 +667,7 @@ namespace Notch.UI
             bool wide = s != State.Idle;
             bool alerting = alertTimer.IsEnabled;
             Ui.Animate(timeText, OpacityProperty, alerting || (s == State.Idle && (!idleClock || lyricsShowing)) ? 0 : 1, fade);
-            Ui.Animate(lyricLine, OpacityProperty, !alerting && s == State.Idle && lyricsShowing ? 1 : 0, fade);
+            Ui.Animate(lyricHost, OpacityProperty, !alerting && s == State.Idle && lyricsShowing ? 1 : 0, fade);
             Ui.Animate(hoverRow, OpacityProperty, wide && !alerting ? 1 : 0, instant ? 0 : wide ? fade + 60 : fade - 60);
             hoverRow.IsHitTestVisible = wide;
             Ui.Animate(musicLayer, OpacityProperty, SideSlots && !alerting ? 1 : 0, fade);
@@ -1046,19 +1058,49 @@ namespace Notch.UI
             TimeSpan pos = Media.CurrentPosition;
             int i = Lyrics.LineAt(pos);
             string text = i >= 0 && Lyrics.Lines[i].Text.Length > 0 ? Lyrics.Lines[i].Text : "\u266A";
-            lyricLine.MaxWidth = Math.Max(120, TargetWidth() - 2 * (MusicSize + 30));
-            if (lyricLine.Text != text)
-            {
-                lyricLine.Text = text;
-                lyricLine.ToolTip = text;
-                // A small rise as each line arrives.
-                if (!Ui.ReduceMotion) { lyricLineShift.Y = 5; Ui.Animate(lyricLineShift, TranslateTransform.YProperty, 0, 220); }
-            }
+            if (text != lyricShown) ShowLyricLine(text);
             int next = i + 1;
             if (next >= Lyrics.Lines.Count) return;
             double ms = (Lyrics.Lines[next].At - pos).TotalMilliseconds - Lyrics.LeadMs + 15;
             lyricLineTick.Interval = TimeSpan.FromMilliseconds(Math.Max(30, Math.Min(10000, ms)));
             lyricLineTick.Start();
+        }
+
+        /// <summary>
+        /// The next lyric line: the current one rises and fades out while the new one rises into place
+        /// and fades in (like the Music tab's lyrics scrolling, one line at a time).
+        /// </summary>
+        void ShowLyricLine(string text)
+        {
+            lyricShown = text;
+            TextBlock outgoing = lyricLines[lyricFront];
+            lyricFront = 1 - lyricFront;
+            TextBlock incoming = lyricLines[lyricFront];
+            TranslateTransform outShift = lyricShifts[1 - lyricFront], inShift = lyricShifts[lyricFront];
+            incoming.MaxWidth = Math.Max(120, TargetWidth() - 2 * (MusicSize + 30));
+            incoming.Text = text;
+            lyricHost.ToolTip = text;
+            const double Rise = 12;
+            if (Ui.ReduceMotion || lyricHost.Opacity < 0.01)
+            {
+                // Not on screen (or no animations): just swap.
+                outgoing.BeginAnimation(OpacityProperty, null); outgoing.Opacity = 0;
+                incoming.BeginAnimation(OpacityProperty, null); incoming.Opacity = 1;
+                outShift.BeginAnimation(TranslateTransform.YProperty, null);
+                inShift.BeginAnimation(TranslateTransform.YProperty, null); inShift.Y = 0;
+                return;
+            }
+            Fade(outgoing, outShift, 1, 0, 0, -Rise, 0, 300);
+            Fade(incoming, inShift, 0, 1, Rise, 0, 90, 380);
+        }
+
+        /// <summary>Animates a lyric line's opacity and rise together (a soft ease out).</summary>
+        static void Fade(TextBlock line, TranslateTransform shift, double fromOpacity, double toOpacity, double fromY, double toY, int delayMs, int ms)
+        {
+            IEasingFunction ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            TimeSpan begin = TimeSpan.FromMilliseconds(delayMs), length = TimeSpan.FromMilliseconds(ms);
+            line.BeginAnimation(OpacityProperty, new DoubleAnimation(fromOpacity, toOpacity, length) { BeginTime = begin, EasingFunction = ease, FillBehavior = FillBehavior.HoldEnd });
+            shift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(fromY, toY, length) { BeginTime = begin, EasingFunction = ease, FillBehavior = FillBehavior.HoldEnd });
         }
 
         /// <summary>A new song started: briefly show its cover, title and artist (Settings > Live activities).</summary>
@@ -1097,8 +1139,10 @@ namespace Notch.UI
             int dash = artist.IndexOf(" \u2014 ", StringComparison.Ordinal);
             if (dash > 0) artist = artist.Substring(0, dash);
             peekArtist.Text = artist.Length > 0 ? "  \u00B7  " + artist : "";
-            peekTitle.MaxWidth = hoverWidth * 0.5;
-            peekArtist.MaxWidth = hoverWidth * 0.3;
+            // Fit the notch's normal width: the title gets most of the room, the artist the rest.
+            double room = Math.Max(80, TargetWidth() - 2 * 16 - MusicSize - 10);
+            peekTitle.MaxWidth = room * (peekArtist.Text.Length > 0 ? 0.6 : 1);
+            peekArtist.MaxWidth = room * 0.4;
         }
 
         /// <summary>
@@ -1384,11 +1428,11 @@ namespace Notch.UI
             alertTimer.Stop();
             alertTimer.Start();
             UpdateRetract(false); // reminders drop the notch down even while it's hidden
-            if (state == State.Idle) MorphWidth(hoverWidth, MorphMs);
+            if (state == State.Idle) MorphWidth(TargetWidth(), MorphMs);
             Ui.Animate(timeText, OpacityProperty, 0, FadeMs);
             Ui.Animate(hoverRow, OpacityProperty, 0, FadeMs);
             Ui.Animate(musicLayer, OpacityProperty, 0, FadeMs);
-            Ui.Animate(lyricLine, OpacityProperty, 0, FadeMs);
+            Ui.Animate(lyricHost, OpacityProperty, 0, FadeMs);
             Ui.Animate(alertRow, OpacityProperty, 1, FadeMs);
             if (pulse && !Ui.ReduceMotion)
             {
