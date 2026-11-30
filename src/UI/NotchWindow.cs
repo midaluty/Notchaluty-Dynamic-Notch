@@ -1110,7 +1110,7 @@ namespace Notch.UI
             if (lyricsShowing && text != null && text != lyricShown) ShowLyricLine(text);
             int next = i + 1;
             if (next >= Lyrics.Lines.Count) return;
-            double ms = (Lyrics.Lines[next].At - pos).TotalMilliseconds - Lyrics.LeadMs + 15;
+            double ms = (Lyrics.Lines[next].At - pos).TotalMilliseconds - Lyrics.AheadMs + 15;
             lyricLineTick.Interval = TimeSpan.FromMilliseconds(Math.Max(30, Math.Min(10000, ms)));
             lyricLineTick.Start();
         }

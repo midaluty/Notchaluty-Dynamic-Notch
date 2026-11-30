@@ -293,7 +293,7 @@ namespace Notch.UI.Tabs
             if (!(visible && lyricsOpen && LyricsInline && Lyrics.Available && Lyrics.Synced && Media.Playing)) return;
             TimeSpan pos = Media.CurrentPosition;
             int next = Lyrics.LineAt(pos) + 1;
-            double ms = next < Lyrics.Lines.Count ? (Lyrics.Lines[next].At - pos).TotalMilliseconds - Lyrics.LeadMs + 15 : 5000;
+            double ms = next < Lyrics.Lines.Count ? (Lyrics.Lines[next].At - pos).TotalMilliseconds - Lyrics.AheadMs + 15 : 5000;
             if (DateTime.Now < manualUntil) ms = Math.Min(ms, (manualUntil - DateTime.Now).TotalMilliseconds + 15);
             lyricsTick.Interval = TimeSpan.FromMilliseconds(Math.Max(30, Math.Min(5000, ms)));
             lyricsTick.Start();

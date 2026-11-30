@@ -38,6 +38,8 @@ namespace Notch.UI
         readonly Segmented idleSize = new Segmented("Small", "Medium", "Large");
         readonly Switch edge = new Switch(), floating = new Switch(), idleClock = new Switch(), lyrics = new Switch();
         readonly Switch songPeek = new Switch(), idleLyrics = new Switch(), timerInNotch = new Switch();
+        readonly Segmented lyricsTiming = new Segmented("\u22120.5 s", "0", "+0.5 s", "+1 s");
+        static readonly int[] LyricsOffsets = { -500, 0, 500, 1000 };
         static readonly double[] IdleWidths = { 0.09, 0.125, 0.16 };
         readonly Pressable[] hoverSpots = new Pressable[4];
         readonly Switch musicCover = new Switch(), musicBars = new Switch(), musicTint = new Switch();
@@ -140,7 +142,15 @@ namespace Notch.UI
                 SettingRow("\uE93C", "Album cover", "Left of the time while music plays", musicCover),
                 SettingRow("\uE8D6", "Audio bars", "Right of the time, moving with the sound", musicBars),
                 SettingRow("\uE790", "Colour from album art", "Shaded bars, and the Music tab fades into the cover's colour", musicTint),
-                SettingRow("\uE8BD", "Lyrics", "Looks up the song on lrclib.net (title, artist, length)", lyrics)));
+                SettingRow("\uE8BD", "Lyrics", "Looks up the song on lrclib.net (title, artist, length)", lyrics),
+                SettingRow("\uE916", "Lyrics timing", "+ shows lines earlier, if they lag behind the song", lyricsTiming)));
+            lyricsTiming.Changed += delegate
+            {
+                if (loading) return;
+                int i = Array.IndexOf(lyricsTiming.Options, lyricsTiming.Value);
+                Settings.Set("Music", "LyricsOffset", LyricsOffsets[Math.Max(0, i)].ToString(System.Globalization.CultureInfo.InvariantCulture));
+                Lyrics.ReloadSetting();
+            };
             // ---- Live activities
             p.Children.Add(Group("Live activities",
                 SettingRow("", "Song change", "Briefly shows the new song's cover and title", songPeek),
@@ -274,6 +284,13 @@ namespace Notch.UI
             double iw = Settings.GetDouble("Notch", "IdleWidth", 0.125);
             idleSize.Select(iw < 0.107 ? "Small" : iw > 0.142 ? "Large" : "Medium");
             lyrics.Set(Lyrics.Enabled);
+            {
+                // The closest choice to what notch.ini says.
+                int best = 0;
+                for (int i = 1; i < LyricsOffsets.Length; i++)
+                    if (Math.Abs(LyricsOffsets[i] - Lyrics.OffsetMs) < Math.Abs(LyricsOffsets[best] - Lyrics.OffsetMs)) best = i;
+                lyricsTiming.Select(lyricsTiming.Options[best]);
+            }
             songPeek.Set(Settings.GetBool("Notch", "SongPeek", true));
             idleLyrics.Set(Settings.GetBool("Notch", "IdleLyrics", false));
             timerInNotch.Set(Settings.GetBool("Notch", "TimerInNotch", true));
@@ -596,6 +613,7 @@ namespace Notch.UI
         {
             public event EventHandler Changed;
             public string Value { get; private set; }
+            public string[] Options { get { return options; } }
             readonly Pressable[] items;
             readonly string[] options;
 

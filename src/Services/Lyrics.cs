@@ -60,11 +60,28 @@ namespace Notch.Services
         }
         static bool? enabled;
 
-        /// <summary>notch.ini changed (Settings, or Reload): read the setting again.</summary>
-        public static void ReloadSetting() { enabled = null; }
+        /// <summary>notch.ini changed (Settings, or Reload): read the settings again.</summary>
+        public static void ReloadSetting() { enabled = null; offsetMs = null; }
 
         /// <summary>Lines light up this much before their time, so the highlight lands as they start.</summary>
-        public const int LeadMs = 250;
+        const int LeadMs = 250;
+
+        /// <summary>
+        /// Settings > Lyrics timing (notch.ini [Music] LyricsOffset, in ms): positive shows each line
+        /// earlier, for players whose reported position runs behind the sound. -2000 to 2000.
+        /// </summary>
+        public static int OffsetMs
+        {
+            get
+            {
+                if (!offsetMs.HasValue) offsetMs = Math.Max(-2000, Math.Min(2000, Settings.GetInt("Music", "LyricsOffset", 0)));
+                return offsetMs.Value;
+            }
+        }
+        static int? offsetMs;
+
+        /// <summary>How far ahead of the player's position lines are shown (the built-in lead plus the timing setting).</summary>
+        public static int AheadMs { get { return LeadMs + OffsetMs; } }
 
         /// <summary>True when the current song has lyrics ready to show.</summary>
         public static bool Available { get { return State == Status.Found && Lines != null && Lines.Count > 0 && ForKey == KeyFor(Media.Title, Media.Artist); } }
@@ -97,7 +114,13 @@ namespace Notch.Services
             double seconds = Media.Duration.TotalSeconds;
             Task.Run(() =>
             {
-                Result r = Fetch(title, artist, album, seconds);
+                // Songs found before are kept on disk: instant, and they work offline.
+                Result r = FromDisk(key);
+                if (r == null)
+                {
+                    r = Fetch(title, artist, album, seconds);
+                    if (r.State == Status.Found) ToDisk(key, r);
+                }
                 ui.BeginInvoke(new Action(() =>
                 {
                     if (r.State != Status.Offline) Remember(key, r);
@@ -128,7 +151,7 @@ namespace Notch.Services
         {
             if (!Synced || Lines == null) return -1;
             // A little ahead, so the highlight lands as the line starts rather than just after.
-            position += TimeSpan.FromMilliseconds(LeadMs);
+            position += TimeSpan.FromMilliseconds(AheadMs);
             int lo = 0, hi = Lines.Count - 1, found = -1;
             while (lo <= hi)
             {
@@ -137,6 +160,67 @@ namespace Notch.Services
                 else hi = mid - 1;
             }
             return found;
+        }
+
+        // ---------------------------------------------------------------- disk cache
+
+        // %LOCALAPPDATA%\NotchIsland\lyrics: one small text file per song found (named by a hash of
+        // title|artist). First line "synced" or "plain"; then "milliseconds<TAB>text" or just text.
+        static readonly string CacheFolder = System.IO.Path.Combine(Settings.DataFolder, "lyrics");
+        const int MaxCachedSongs = 500;
+
+        static string CacheFile(string key)
+        {
+            using (System.Security.Cryptography.SHA1 sha = System.Security.Cryptography.SHA1.Create())
+            {
+                byte[] h = sha.ComputeHash(Encoding.UTF8.GetBytes(key));
+                return System.IO.Path.Combine(CacheFolder, BitConverter.ToString(h).Replace("-", "").ToLowerInvariant() + ".txt");
+            }
+        }
+
+        static Result FromDisk(string key)
+        {
+            try
+            {
+                string file = CacheFile(key);
+                if (!System.IO.File.Exists(file)) return null;
+                string[] rows = System.IO.File.ReadAllLines(file, Encoding.UTF8);
+                if (rows.Length < 2) return null;
+                bool synced = rows[0] == "synced";
+                List<Line> lines = new List<Line>();
+                for (int i = 1; i < rows.Length; i++)
+                {
+                    if (!synced) { lines.Add(new Line { Text = rows[i] }); continue; }
+                    int tab = rows[i].IndexOf('\t');
+                    long ms;
+                    if (tab < 0 || !long.TryParse(rows[i].Substring(0, tab), NumberStyles.Integer, CultureInfo.InvariantCulture, out ms)) continue;
+                    lines.Add(new Line { At = TimeSpan.FromMilliseconds(ms), Text = rows[i].Substring(tab + 1) });
+                }
+                if (lines.Count == 0) return null;
+                System.IO.File.SetLastWriteTimeUtc(file, DateTime.UtcNow); // recently used: kept longest
+                return new Result { State = Status.Found, Lines = lines, Synced = synced };
+            }
+            catch (Exception) { return null; }
+        }
+
+        static void ToDisk(string key, Result r)
+        {
+            try
+            {
+                System.IO.Directory.CreateDirectory(CacheFolder);
+                List<string> rows = new List<string> { r.Synced ? "synced" : "plain" };
+                foreach (Line l in r.Lines)
+                    rows.Add(r.Synced ? ((long)l.At.TotalMilliseconds).ToString(CultureInfo.InvariantCulture) + "\t" + l.Text : l.Text);
+                System.IO.File.WriteAllLines(CacheFile(key), rows, Encoding.UTF8);
+                // Keep it small: drop the least recently used songs past the limit.
+                System.IO.FileInfo[] files = new System.IO.DirectoryInfo(CacheFolder).GetFiles("*.txt");
+                if (files.Length > MaxCachedSongs)
+                {
+                    Array.Sort(files, (a, b) => a.LastWriteTimeUtc.CompareTo(b.LastWriteTimeUtc));
+                    for (int i = 0; i < files.Length - MaxCachedSongs; i++) files[i].Delete();
+                }
+            }
+            catch (Exception) { }
         }
 
         // ---------------------------------------------------------------- lookup
