@@ -28,6 +28,8 @@ namespace Notch.UI
         readonly TextBox location = Field();
         readonly TextBox chatgptShortcut = ShortcutField();
         readonly TextBox claudeShortcut = ShortcutField();
+        readonly TextBox quickNoteShortcut = ShortcutField();
+        TextBlock quickNoteHint;
         readonly Switch startup = new Switch(), onTop = new Switch(), autoHide = new Switch();
         readonly Segmented animations = new Segmented("Auto", "On", "Off");
         readonly Segmented clock = new Segmented("24-hour", "12-hour");
@@ -214,9 +216,20 @@ namespace Notch.UI
             notesReset.Click += delegate { NotesVault.SetFolder(null); ShowNotesFolder(); };
             notesButtons.Children.Add(notesReset);
             notesButtons.Children.Add(notesPick);
+            quickNoteShortcut.Width = 150;
+            FrameworkElement quickNoteRow;
             p.Children.Add(Group("Notes",
-                notesRow = SettingRow("\uE8F1", "Notes folder", "", notesButtons)));
+                notesRow = SettingRow("\uE8F1", "Notes folder", "", notesButtons),
+                quickNoteRow = SettingRow("\uE70B", "Quick note", "", Boxed(quickNoteShortcut, "Off"))));
             notesHint = (TextBlock)notesRow.Tag;
+            quickNoteHint = (TextBlock)quickNoteRow.Tag;
+            quickNoteShortcut.TextChanged += delegate
+            {
+                if (loading) return;
+                Settings.Set("Notes", "QuickNoteShortcut", quickNoteShortcut.Text.Trim());
+                host.ApplySettings();
+                ShowQuickNoteHint();
+            };
 
             // ---- Quick chat
             chatgptShortcut.Width = claudeShortcut.Width = 150;
@@ -270,6 +283,8 @@ namespace Notch.UI
             location.Text = Settings.Get("Weather", "Location", "");
             chatgptShortcut.Text = Settings.Get("QuickActions", "ChatGPTShortcut", "");
             claudeShortcut.Text = Settings.Get("QuickActions", "ClaudeShortcut", "");
+            quickNoteShortcut.Text = Settings.Get("Notes", "QuickNoteShortcut", NotchWindow.DefaultQuickNoteShortcut);
+            ShowQuickNoteHint();
             onTop.Set(Settings.GetBool("Notch", "AlwaysOnTop", true));
             autoHide.Set(Settings.GetBool("Notch", "AutoHide", true));
             startup.Set(AutoStart.Enabled);
@@ -322,6 +337,16 @@ namespace Notch.UI
         void ShowRestart()
         {
             restartPill.Visibility = (theme.Value == "Light") != Ui.Light ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        /// <summary>What the quick note shortcut does, or that another app already has it.</summary>
+        void ShowQuickNoteHint()
+        {
+            bool set = quickNoteShortcut.Text.Trim().Length > 0;
+            quickNoteHint.Text = !set ? "A shortcut that opens a one-line note in the notch"
+                : host.QuickNoteShortcutWorks ? "Opens a one-line note in the notch, saved to Quick notes.md"
+                : "Another app already uses this shortcut: pick another";
+            quickNoteHint.Foreground = set && !host.QuickNoteShortcutWorks ? Ui.Warning : Ui.TextFaint;
         }
 
         static string NormalStyle(string v)

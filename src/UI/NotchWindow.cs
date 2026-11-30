@@ -111,6 +111,17 @@ namespace Notch.UI
         // Gestures: a single click on the cover or bars waits a moment in case it's a double-click.
         readonly DispatcherTimer musicClickTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(260) };
         DateTime lastSkip;
+
+        // Quick note (Settings > Notes > Quick note shortcut): the shortcut opens a one-line box in
+        // the notch; Enter adds the line to "Quick notes.md" in the notes folder, Esc closes it.
+        readonly Grid quickNoteRow = new Grid();
+        TextBox quickNoteBox;
+        bool quickNoteOpen;
+        const int QuickNoteHotkey = 0x4E51;
+        public const string DefaultQuickNoteShortcut = "Ctrl+Alt+N";
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h, int id, uint modifiers, uint vk);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr h, int id);
         Border peekCover;
         TextBlock peekGlyph, peekTitle, peekArtist;
         static readonly TimeSpan AlertLength = TimeSpan.FromSeconds(8), PeekLength = TimeSpan.FromSeconds(3.5);
@@ -240,6 +251,8 @@ namespace Notch.UI
             topRow.Children.Add(hoverRow);
             BuildAlertRow();
             topRow.Children.Add(alertRow);
+            BuildQuickNoteRow();
+            topRow.Children.Add(quickNoteRow);
             column.Children.Add(topRow);
 
             BuildPanel();
@@ -282,7 +295,7 @@ namespace Notch.UI
 
             shape.MouseEnter += delegate { collapseTimer.Stop(); if (state == State.Idle) SetState(State.Hover); };
             shape.MouseLeave += delegate { if (state == State.Hover) collapseTimer.Start(); };
-            topRow.MouseLeftButtonUp += delegate { if (state == State.Expanded) ClosePanel(); else SetState(State.Expanded); };
+            topRow.MouseLeftButtonUp += delegate { if (quickNoteOpen) return; if (state == State.Expanded) ClosePanel(); else SetState(State.Expanded); };
             collapseTimer.Tick += delegate
             {
                 collapseTimer.Stop();
@@ -305,7 +318,7 @@ namespace Notch.UI
 
             // ---- behaviour ----
             KeyDown += (s, e) => { if (e.Key == Key.Escape && state == State.Expanded) ClosePanel(); };
-            Deactivated += delegate { if (state == State.Expanded && !KeepOpen) ClosePanel(); };
+            Deactivated += delegate { if (quickNoteOpen) CloseQuickNote(); if (state == State.Expanded && !KeepOpen) ClosePanel(); };
 
             // ---- drag and drop (files onto the notch) ----
             AllowDrop = true;
@@ -403,7 +416,7 @@ namespace Notch.UI
             UpdateClock();
             Ui.Animate(timeText, OpacityProperty, alertTimer.IsEnabled || (state == State.Idle && (!idleClock || lyricsShowing)) ? 0 : 1, 0);
             if (musicBars != null) { if (idleLyricsOn) Lyrics.Request(Dispatcher); UpdateActivities(); }
-            if (hwnd != IntPtr.Zero) { EnsureZOrder(); Reposition(); SetupFullscreenHook(); }
+            if (hwnd != IntPtr.Zero) { EnsureZOrder(); Reposition(); SetupFullscreenHook(); RegisterQuickNoteShortcut(); }
         }
 
         /// <summary>The surface fill and edge highlight for the current style at an opacity (0-100).</summary>
@@ -460,6 +473,7 @@ namespace Notch.UI
             ClipboardHistory.Start(hwnd, Dispatcher); // recent copies for the Notes tab (memory only)
             // Sideways scrolling (tilt wheels, touchpads) isn't a WPF event: catch it here.
             HwndSource.FromHwnd(hwnd).AddHook(SidewaysScroll);
+            RegisterQuickNoteShortcut();
             Audio.Watch(Dispatcher);
             Brightness.Watch(Dispatcher);
             // Don't show the volume indicator for the reading taken at start-up.
@@ -610,7 +624,7 @@ namespace Notch.UI
         {
             if (state == State.Expanded) return PanelWidthFor(currentView);
             // Reminders widen the notch; the song-change peek keeps its normal size.
-            if (state == State.Hover || (alertTimer.IsEnabled && !peekShowing && !levelShowing)) return HoverTargetWidth;
+            if (state == State.Hover || quickNoteOpen || (alertTimer.IsEnabled && !peekShowing && !levelShowing)) return HoverTargetWidth;
             double w = IdleBaseWidth;
             // A lyric line needs room: as wide as the hover bar (the same each line, so it doesn't jump).
             // Not during the song-change peek: that keeps the normal size, and the notch widens for
@@ -679,7 +693,7 @@ namespace Notch.UI
         void UpdateRetract(bool instant)
         {
             bool want = autoHide && !onDesktop && state == State.Idle && !alertTimer.IsEnabled
-                        && !timerShowing && !lyricsShowing
+                        && !timerShowing && !lyricsShowing && !quickNoteOpen
                         && !shape.IsMouseOver && !revealStrip.IsMouseOver && !musicLayer.IsMouseOver;
             if (want == retracted) return;
             retracted = want;
@@ -721,7 +735,7 @@ namespace Notch.UI
             int morph = instant ? 0 : MorphMs, fade = instant ? 0 : FadeMs;
 
             bool wide = s != State.Idle;
-            bool alerting = alertTimer.IsEnabled;
+            bool alerting = alertTimer.IsEnabled || quickNoteOpen; // the quick note box covers the notch's content too
             Ui.Animate(timeText, OpacityProperty, alerting || (s == State.Idle && (!idleClock || lyricsShowing)) ? 0 : 1, fade);
             Ui.Animate(lyricHost, OpacityProperty, !alerting && s == State.Idle && lyricsShowing ? 1 : 0, fade);
             Ui.Animate(hoverRow, OpacityProperty, wide && !alerting ? 1 : 0, instant ? 0 : wide ? fade + 60 : fade - 60);
@@ -1186,6 +1200,101 @@ namespace Notch.UI
             shift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(fromY, toY, length) { BeginTime = begin, EasingFunction = ease, FillBehavior = FillBehavior.HoldEnd });
         }
 
+        // ================================================================ quick note
+
+        /// <summary>Registers the quick note shortcut (notch.ini [Notes] QuickNoteShortcut; empty = off).</summary>
+        void RegisterQuickNoteShortcut()
+        {
+            if (hwnd == IntPtr.Zero) return;
+            UnregisterHotKey(hwnd, QuickNoteHotkey);
+            Shortcut sc;
+            if (!Shortcut.TryParse(Settings.Get("Notes", "QuickNoteShortcut", DefaultQuickNoteShortcut), out sc)) return;
+            uint mods = 0x4000; // MOD_NOREPEAT
+            if (sc.Alt) mods |= 1;
+            if (sc.Ctrl) mods |= 2;
+            if (sc.Shift) mods |= 4;
+            if (sc.Win) mods |= 8;
+            QuickNoteShortcutWorks = RegisterHotKey(hwnd, QuickNoteHotkey, mods, (uint)KeyInterop.VirtualKeyFromKey(sc.Key));
+        }
+
+        /// <summary>False if Windows refused the shortcut (another app already uses it).</summary>
+        public bool QuickNoteShortcutWorks { get; private set; }
+
+        void BuildQuickNoteRow()
+        {
+            quickNoteRow.HorizontalAlignment = HorizontalAlignment.Stretch;
+            quickNoteRow.Margin = new Thickness(18, 0, 18, 0);
+            quickNoteRow.Visibility = Visibility.Collapsed;
+            quickNoteRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            quickNoteRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            TextBlock icon = Ui.Glyph("\uE70B", 13, Ui.TextSecondary);
+            icon.Margin = new Thickness(0, 0, 8, 0);
+            quickNoteRow.Children.Add(icon);
+            quickNoteBox = new TextBox
+            {
+                Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = Ui.Text, CaretBrush = Ui.Text,
+                SelectionBrush = Ui.TextSecondary, FontFamily = Ui.TextFont, FontSize = 13, VerticalAlignment = VerticalAlignment.Center,
+                Padding = new Thickness(0)
+            };
+            TextBlock hint = Ui.Label("Quick note \u2014 Enter adds it to Quick notes, Esc closes", 13, Ui.TextFaint);
+            hint.IsHitTestVisible = false;
+            Grid.SetColumn(quickNoteBox, 1);
+            Grid.SetColumn(hint, 1);
+            quickNoteRow.Children.Add(quickNoteBox);
+            quickNoteRow.Children.Add(hint);
+            quickNoteBox.TextChanged += delegate { hint.Visibility = quickNoteBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed; };
+            quickNoteBox.PreviewKeyDown += (s, e) =>
+            {
+                if (e.Key == Key.Enter) { e.Handled = true; SaveQuickNote(); }
+                else if (e.Key == Key.Escape) { e.Handled = true; CloseQuickNote(); }
+            };
+        }
+
+        /// <summary>The shortcut was pressed: the notch shows a one-line box, ready to type in.</summary>
+        void OpenQuickNote()
+        {
+            if (hiddenForFullscreen) return;
+            if (state == State.Expanded) ClosePanel();
+            if (alertTimer.IsEnabled) EndAlert();
+            quickNoteOpen = true;
+            quickNoteRow.Visibility = Visibility.Visible;
+            Ui.Animate(quickNoteRow, OpacityProperty, 1, FadeMs);
+            SetState(State.Idle); // hides the time, stats and music (see "alerting"), widens, stays down
+            Activate();
+            quickNoteBox.Focus();
+            Keyboard.Focus(quickNoteBox);
+            quickNoteBox.SelectAll();
+        }
+
+        void CloseQuickNote()
+        {
+            if (!quickNoteOpen) return;
+            quickNoteOpen = false; // anything typed stays for next time
+            quickNoteRow.Visibility = Visibility.Collapsed;
+            quickNoteRow.Opacity = 0;
+            SetState(shape.IsMouseOver ? State.Hover : State.Idle);
+        }
+
+        /// <summary>Adds the line to "Quick notes.md" in the notes folder (created if needed), newest at the bottom.</summary>
+        void SaveQuickNote()
+        {
+            string text = quickNoteBox.Text.Trim();
+            if (text.Length == 0) { CloseQuickNote(); return; }
+            string error = null;
+            try
+            {
+                NotesVault.Ensure();
+                string file = System.IO.Path.Combine(NotesVault.Folder, "Quick notes.md");
+                string line = "- " + DateTime.Now.ToString("ddd d MMM", CultureInfo.CurrentCulture) + ", " + Ui.Time(DateTime.Now) + " \u2014 " + text.Replace("\r", " ").Replace("\n", " ") + "\r\n";
+                if (!System.IO.File.Exists(file)) line = "# Quick notes\r\n\r\n" + line;
+                System.IO.File.AppendAllText(file, line, new System.Text.UTF8Encoding(false));
+            }
+            catch (Exception ex) { error = ex.Message; }
+            if (error == null) quickNoteBox.Text = "";
+            CloseQuickNote();
+            ShowAlert(error == null ? "Added to Quick notes" : "Couldn't save the note: " + error);
+        }
+
         // ================================================================ volume, brightness and gestures
 
         void OnVolumeChanged()
@@ -1248,6 +1357,8 @@ namespace Notch.UI
 
         IntPtr SidewaysScroll(IntPtr h, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
+            const int WM_HOTKEY = 0x0312;
+            if (msg == WM_HOTKEY && wParam.ToInt32() == QuickNoteHotkey) { OpenQuickNote(); handled = true; return IntPtr.Zero; }
             const int WM_MOUSEHWHEEL = 0x020E;
             if (msg != WM_MOUSEHWHEEL || !(shape.IsMouseOver || musicLayer.IsMouseOver)) return IntPtr.Zero;
             if (state == State.Expanded && !topRow.IsMouseOver && !musicLayer.IsMouseOver) return IntPtr.Zero;
