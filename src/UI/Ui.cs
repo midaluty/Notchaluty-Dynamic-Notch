@@ -113,6 +113,26 @@ namespace Notch.UI
             return g;
         }
 
+        /// <summary>The rim's brightest colour (at the top), also used for the ears' curved rims.</summary>
+        public static Color EdgeTop { get { return Light ? Color.FromArgb(46, 0, 0, 0) : Color.FromArgb(110, 255, 255, 255); } }
+
+        /// <summary>
+        /// The rim for a notch attached to the screen edge: nothing for the top <paramref name="earHeight"/>
+        /// pixels of the sides (the ears' curved rims take over there), then bright, softening further
+        /// down. In pixels, so it doesn't depend on how tall the notch or panel is.
+        /// </summary>
+        public static Brush AttachedEdge(double earHeight)
+        {
+            Color mid = Light ? Color.FromArgb(28, 0, 0, 0) : Color.FromArgb(44, 255, 255, 255);
+            LinearGradientBrush g = new LinearGradientBrush { MappingMode = BrushMappingMode.Absolute, StartPoint = new Point(0, 0), EndPoint = new Point(0, earHeight + 16) };
+            g.GradientStops.Add(new GradientStop(Colors.Transparent, 0));
+            g.GradientStops.Add(new GradientStop(Colors.Transparent, earHeight / (earHeight + 16)));
+            g.GradientStops.Add(new GradientStop(EdgeTop, (earHeight + 0.5) / (earHeight + 16)));
+            g.GradientStops.Add(new GradientStop(mid, 1));
+            g.Freeze();
+            return g;
+        }
+
         public static TextBlock Label(string text, double size, Brush fg, FontWeight weight)
         {
             return new TextBlock

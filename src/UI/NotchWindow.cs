@@ -51,6 +51,9 @@ namespace Notch.UI
         readonly Grid shape = new Grid();          // width animates; holds the ears and the body
         readonly Border body = new Border();       // the black surface; height animates
         readonly Path leftEar = new Path(), rightEar = new Path();
+        // With the edge highlight on: the rim follows each ear's curve (the surface's own rim starts
+        // below the ears), so the notch and its ears read as one shape.
+        readonly Path leftEarRim = new Path(), rightEarRim = new Path();
         readonly Grid topRow = new Grid();
         readonly TextBlock timeText;               // on its own layer, always centred
         readonly Grid timeLayer = new Grid();
@@ -204,6 +207,20 @@ namespace Notch.UI
             layers.Children.Add(column);
             body.Child = layers;
             shape.Children.Add(body);
+            // The rims: the same arcs as the ears' curved edges.
+            leftEarRim.Data = Geometry.Parse(string.Format(CultureInfo.InvariantCulture, "M{0},{0} A{0},{0} 0 0 0 0,0", Ear));
+            leftEarRim.HorizontalAlignment = HorizontalAlignment.Left;
+            leftEarRim.Margin = new Thickness(-Ear + 0.5, 0, 0, 0);
+            rightEarRim.Data = Geometry.Parse(string.Format(CultureInfo.InvariantCulture, "M{0},0 A{0},{0} 0 0 0 0,{0}", Ear));
+            rightEarRim.HorizontalAlignment = HorizontalAlignment.Right;
+            rightEarRim.Margin = new Thickness(0, 0, -Ear + 0.5, 0);
+            foreach (Path rim in new[] { leftEarRim, rightEarRim })
+            {
+                rim.VerticalAlignment = VerticalAlignment.Top;
+                rim.StrokeThickness = 1;
+                rim.IsHitTestVisible = false;
+                shape.Children.Add(rim);
+            }
 
             topRow.Background = Brushes.Transparent; // clickable
             topRow.Cursor = Cursors.Hand;
@@ -344,8 +361,9 @@ namespace Notch.UI
             edgeOn = Settings.GetBool("Notch", "EdgeHighlight", glassOn);
             idleClock = Settings.GetBool("Notch", "IdleClock", true);
             ApplySurface(Settings.GetInt("Notch", "Opacity", 100));
-            // Ears only make sense when the surface touches the screen edge (and not on glass, which floats like a pill).
-            leftEar.Visibility = rightEar.Visibility = offsetY > 0 || glassOn ? Visibility.Collapsed : Visibility.Visible;
+            // Ears only make sense when the surface touches the screen edge.
+            leftEar.Visibility = rightEar.Visibility = offsetY > 0 ? Visibility.Collapsed : Visibility.Visible;
+            leftEarRim.Visibility = rightEarRim.Visibility = offsetY > 0 || !edgeOn ? Visibility.Collapsed : Visibility.Visible;
             shape.Margin = new Thickness(0, offsetY, 0, 0);
             topRow.Height = notchHeight;
             timeLayer.Height = notchHeight;
@@ -373,10 +391,15 @@ namespace Notch.UI
         {
             Brush fill = Ui.SurfaceFor(style, opacity);
             body.Background = fill;
-            leftEar.Fill = rightEar.Fill = fill;
-            body.BorderBrush = edgeOn ? Ui.EdgeHighlight : null;
+            // The ears sit beside the top of the surface: give them the colour it has there (Glass is
+            // a top-to-bottom gradient, which would otherwise be squeezed into each 10 px ear).
+            LinearGradientBrush gradient = fill as LinearGradientBrush;
+            leftEar.Fill = rightEar.Fill = gradient != null && gradient.GradientStops.Count > 0 ? Ui.Frozen(gradient.GradientStops[0].Color) : fill;
+            leftEarRim.Stroke = rightEarRim.Stroke = Ui.Frozen(Ui.EdgeTop);
+            // Attached to the screen edge, the side rims start below the ears (whose curved rims carry on from them).
+            body.BorderBrush = !edgeOn ? null : offsetY > 0 ? Ui.EdgeHighlight : Ui.AttachedEdge(Ear);
             // No line along the top where the notch meets the screen edge.
-            body.BorderThickness = edgeOn ? new Thickness(1, offsetY > 0 || glassOn ? 1 : 0, 1, 1) : new Thickness(0);
+            body.BorderThickness = edgeOn ? new Thickness(1, offsetY > 0 ? 1 : 0, 1, 1) : new Thickness(0);
         }
 
 
