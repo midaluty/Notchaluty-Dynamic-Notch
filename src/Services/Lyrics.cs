@@ -143,6 +143,7 @@ namespace Notch.Services
 
         static Result Fetch(string title, string artist, string album, double seconds)
         {
+            string fakeTEMP = Environment.GetEnvironmentVariable("NOTCH_LYRICS_FAKE"); if (fakeTEMP != null) { title = fakeTEMP.Split('|')[0]; artist = fakeTEMP.Split('|')[1]; album = ""; seconds = 0; }
             // Apple Music reports the artist as "Artist — Album": split it.
             int dash = artist.IndexOf(" — ", StringComparison.Ordinal);
             if (dash > 0)

@@ -76,6 +76,28 @@ namespace Notch.UI
         AudioBars musicBars;
         bool showMusic;
 
+        // Live activities (Settings > Live activities): a peek when the song changes, a running
+        // timer or stopwatch where the audio bars sit, and the current lyric line in place of the
+        // time while idle. The timer and lyrics keep the notch showing while auto-hide is on.
+        bool songPeekOn = true, idleLyricsOn, timerInNotchOn = true;
+        bool timerShowing, lyricsShowing, peekShowing;
+        string lastSongKey = "";
+        readonly DateTime startedAt = DateTime.UtcNow;
+        static readonly Brush Amber = Ui.Frozen(Color.FromRgb(0xFF, 0xA8, 0x0C)); // as the Clock tab's timer
+        readonly TextBlock activityText = Ui.Label("", 13, Amber, FontWeights.SemiBold);
+        readonly TranslateTransform activityShift = new TranslateTransform();
+        readonly TextBlock lyricLine = Ui.Label("", 13, Ui.Text, FontWeights.SemiBold);
+        readonly TranslateTransform lyricLineShift = new TranslateTransform();
+        readonly DispatcherTimer activityTick = new DispatcherTimer();
+        readonly DispatcherTimer lyricLineTick = new DispatcherTimer();
+        StackPanel alertBell, alertPeek;
+        Border peekCover;
+        TextBlock peekGlyph, peekTitle, peekArtist;
+        static readonly TimeSpan AlertLength = TimeSpan.FromSeconds(8), PeekLength = TimeSpan.FromSeconds(3.5);
+
+        /// <summary>Something shows beside the time: the music, or a timer.</summary>
+        bool SideSlots { get { return showMusic || timerShowing; } }
+
         // While the Music tab is open, the top row's cover and bars fade out (the tab shows them).
         Grid root;
         bool handedOff;
@@ -197,6 +219,11 @@ namespace Notch.UI
             timeLayer.VerticalAlignment = VerticalAlignment.Top;
             timeLayer.IsHitTestVisible = false;
             timeLayer.Children.Add(timeText);
+            // The idle notch's lyric line sits where the time is (only one of them shows).
+            lyricLine.HorizontalAlignment = HorizontalAlignment.Center;
+            lyricLine.Opacity = 0;
+            lyricLine.RenderTransform = lyricLineShift;
+            timeLayer.Children.Add(lyricLine);
             island.Children.Add(timeLayer);
             BuildMusicLayer();
             island.Children.Add(musicLayer);
@@ -260,7 +287,11 @@ namespace Notch.UI
             statsTimer.Tick += delegate { RefreshStats(); };
             alertTimer.Tick += delegate { EndAlert(); };
             Weather.Updated += delegate { UpdateWeatherText(); };
-            Media.Changed += delegate { UpdateMusic(false); };
+            Media.Changed += delegate { UpdateMusic(false); CheckSongPeek(); if (idleLyricsOn) Lyrics.Request(Dispatcher); UpdateActivities(); };
+            Lyrics.Changed += delegate { UpdateActivities(); };
+            ClockService.Changed += delegate { UpdateActivities(); };
+            activityTick.Tick += delegate { UpdateActivityText(); ScheduleActivityTick(); };
+            lyricLineTick.Tick += delegate { UpdateLyricLine(); };
             musicHideTimer.Tick += delegate { musicHideTimer.Stop(); UpdateMusic(true); };
             SourceInitialized += OnSourceInitialized;
             DpiChanged += delegate { if (!repositioning) Dispatcher.BeginInvoke(new Action(Reposition)); };
@@ -287,6 +318,9 @@ namespace Notch.UI
             musicCoverOn = Settings.GetBool("Notch", "MusicCover", true);
             musicBarsOn = Settings.GetBool("Notch", "MusicBars", true);
             musicTint = Settings.GetBool("Notch", "MusicBarsTint", false);
+            songPeekOn = Settings.GetBool("Notch", "SongPeek", true);
+            idleLyricsOn = Settings.GetBool("Notch", "IdleLyrics", false);
+            timerInNotchOn = Settings.GetBool("Notch", "TimerInNotch", true);
             Lyrics.ReloadSetting();
             autoHide = Settings.GetBool("Notch", "AutoHide", true);
             // Auto-hide needs the notch above other windows: otherwise a maximised app (which
@@ -318,7 +352,8 @@ namespace Notch.UI
             if (musicBars != null) UpdateMusic(false);
             ApplyMotionSetting();
             UpdateClock();
-            Ui.Animate(timeText, OpacityProperty, alertTimer.IsEnabled || (state == State.Idle && !idleClock) ? 0 : 1, 0);
+            Ui.Animate(timeText, OpacityProperty, alertTimer.IsEnabled || (state == State.Idle && (!idleClock || lyricsShowing)) ? 0 : 1, 0);
+            if (musicBars != null) { if (idleLyricsOn) Lyrics.Request(Dispatcher); UpdateActivities(); }
             if (hwnd != IntPtr.Zero) { EnsureZOrder(); Reposition(); SetupFullscreenHook(); }
         }
 
@@ -506,14 +541,16 @@ namespace Notch.UI
         /// <summary>The hover width, a little wider while music shows so the cover and bars fit beside the time.</summary>
         double HoverTargetWidth
         {
-            get { return Math.Min(screenWidth - 2 * (EdgeMargin + Ear), hoverWidth + (showMusic ? MusicHoverExtra : 0)); }
+            get { return Math.Min(screenWidth - 2 * (EdgeMargin + Ear), hoverWidth + (SideSlots ? MusicHoverExtra : 0)); }
         }
 
         double TargetWidth()
         {
             if (state == State.Expanded) return PanelWidthFor(currentView);
             if (state == State.Hover || alertTimer.IsEnabled) return HoverTargetWidth;
-            return idleWidth + (showMusic ? MusicIdleExtra : 0);
+            double w = idleWidth + (SideSlots ? MusicIdleExtra : 0);
+            // A lyric line needs room: as wide as the hover bar (the same each line, so it doesn't jump).
+            return lyricsShowing ? Math.Max(w, Math.Min(screenWidth - 2 * (EdgeMargin + Ear), hoverWidth)) : w;
         }
 
         // ================================================================ full-screen apps
@@ -574,6 +611,7 @@ namespace Notch.UI
         void UpdateRetract(bool instant)
         {
             bool want = autoHide && !onDesktop && state == State.Idle && !alertTimer.IsEnabled
+                        && !timerShowing && !lyricsShowing
                         && !shape.IsMouseOver && !revealStrip.IsMouseOver && !musicLayer.IsMouseOver;
             if (want == retracted) return;
             retracted = want;
@@ -616,10 +654,11 @@ namespace Notch.UI
 
             bool wide = s != State.Idle;
             bool alerting = alertTimer.IsEnabled;
-            Ui.Animate(timeText, OpacityProperty, alerting || (s == State.Idle && !idleClock) ? 0 : 1, fade);
+            Ui.Animate(timeText, OpacityProperty, alerting || (s == State.Idle && (!idleClock || lyricsShowing)) ? 0 : 1, fade);
+            Ui.Animate(lyricLine, OpacityProperty, !alerting && s == State.Idle && lyricsShowing ? 1 : 0, fade);
             Ui.Animate(hoverRow, OpacityProperty, wide && !alerting ? 1 : 0, instant ? 0 : wide ? fade + 60 : fade - 60);
             hoverRow.IsHitTestVisible = wide;
-            Ui.Animate(musicLayer, OpacityProperty, showMusic && !alerting ? 1 : 0, fade);
+            Ui.Animate(musicLayer, OpacityProperty, SideSlots && !alerting ? 1 : 0, fade);
 
             if (wide && old == State.Idle) { RefreshStats(); statsTimer.Start(); }
             if (!wide) statsTimer.Stop();
@@ -788,6 +827,17 @@ namespace Notch.UI
             };
             musicLayer.Children.Add(musicBars);
 
+            // A running timer or stopwatch takes the bars' place (amber, like the Clock tab).
+            activityText.HorizontalAlignment = HorizontalAlignment.Center;
+            activityText.VerticalAlignment = VerticalAlignment.Center;
+            activityText.RenderTransform = activityShift;
+            activityText.Cursor = Cursors.Hand;
+            activityText.Visibility = Visibility.Hidden;
+            activityText.Background = Brushes.Transparent;
+            activityText.MouseLeftButtonUp += (s, e) => { e.Handled = true; OpenTab(typeof(Tabs.ClockTab)); };
+            activityText.SizeChanged += delegate { PlaceMusic(shape.Width, 0); };
+            musicLayer.Children.Add(activityText);
+
             MouseButtonEventHandler open = (s, e) => { e.Handled = true; OpenMusicTab(); };
             musicCover.MouseLeftButtonUp += open;
             musicBars.MouseLeftButtonUp += open;
@@ -847,9 +897,7 @@ namespace Notch.UI
                 musicCover.Background = Ui.Control;
                 musicCoverGlyph.Visibility = Visibility.Visible;
             }
-            // Settings > Music in the notch.
-            musicCover.Visibility = musicCoverOn ? Visibility.Visible : Visibility.Hidden;
-            musicBars.Visibility = musicBarsOn ? Visibility.Visible : Visibility.Hidden;
+
             object tintKey = musicTint ? (object)Media.Cover : null;
             if (tintKey != tintedFor || (!musicTint && tintedFor != null))
             {
@@ -870,13 +918,15 @@ namespace Notch.UI
 
             if (want != showMusic)
             {
+                bool before = SideSlots;
                 showMusic = want;
-                musicLayer.IsHitTestVisible = want;
+                musicLayer.IsHitTestVisible = SideSlots;
                 if (currentView != null) currentView.Width = ViewWidth(currentView);
                 SyncMusicHandoff(false);
-                Ui.Animate(musicLayer, OpacityProperty, want && !alertTimer.IsEnabled ? 1 : 0, FadeMs);
+                if (before != SideSlots) Ui.Animate(musicLayer, OpacityProperty, SideSlots && !alertTimer.IsEnabled ? 1 : 0, FadeMs);
                 MorphWidth(TargetWidth(), MorphMs);
             }
+            ApplySlotVisibility();
             UpdateMusicLive();
             UpdateArtFade();
         }
@@ -885,7 +935,7 @@ namespace Notch.UI
         void UpdateMusicLive()
         {
             if (musicBars == null) return;
-            musicBars.Live = showMusic && !retracted && !hiddenForFullscreen;
+            musicBars.Live = showMusic && !timerShowing && musicBarsOn && !retracted && !hiddenForFullscreen;
             AudioBars.Evaluate();
         }
 
@@ -912,6 +962,124 @@ namespace Notch.UI
             }
             Ui.Animate(coverShift, TranslateTransform.XProperty, -cl, ms);
             Ui.Animate(barsShift, TranslateTransform.XProperty, cr, ms);
+            // The timer text is wider than the bars: idle, keep its right edge where the bars' is.
+            double extra = Math.Max(0, (activityText.ActualWidth - MusicSize) / 2);
+            Ui.Animate(activityShift, TranslateTransform.XProperty, state == State.Idle && !alertTimer.IsEnabled ? cr - extra : cr, ms);
+        }
+
+        /// <summary>Which of the cover, the bars and the timer show (Settings > Music in the notch, Live activities).</summary>
+        void ApplySlotVisibility()
+        {
+            musicCover.Visibility = showMusic && musicCoverOn ? Visibility.Visible : Visibility.Hidden;
+            musicBars.Visibility = showMusic && musicBarsOn && !timerShowing ? Visibility.Visible : Visibility.Hidden;
+            activityText.Visibility = timerShowing ? Visibility.Visible : Visibility.Hidden;
+        }
+
+        // ================================================================ live activities
+
+        /// <summary>Re-checks which live activities show, and re-lays the notch if that changed.</summary>
+        void UpdateActivities()
+        {
+            if (musicBars == null) return;
+            bool countdown = ClockService.State == TimerState.Running || ClockService.State == TimerState.Paused;
+            bool timer = timerInNotchOn && (countdown || ClockService.WatchRunning || ClockService.Elapsed > TimeSpan.Zero);
+            bool lyrics = idleLyricsOn && Lyrics.Enabled && Lyrics.Available && Lyrics.Synced && Media.Playing && showMusic;
+            bool changed = timer != timerShowing || lyrics != lyricsShowing;
+            timerShowing = timer;
+            lyricsShowing = lyrics;
+            UpdateActivityText();
+            ScheduleActivityTick();
+            UpdateLyricLine();
+            if (!changed) return;
+            ApplySlotVisibility();
+            musicLayer.IsHitTestVisible = SideSlots;
+            if (state != State.Expanded) SetState(state); // re-lays the notch: width, time or lyric line, auto-hide
+            else Ui.Animate(musicLayer, OpacityProperty, SideSlots && !alertTimer.IsEnabled ? 1 : 0, FadeMs);
+            UpdateRetract(false);
+            UpdateMusicLive();
+        }
+
+        /// <summary>The timer's time left (or the stopwatch's time), dimmed while paused.</summary>
+        void UpdateActivityText()
+        {
+            if (!timerShowing) return;
+            bool countdown = ClockService.State == TimerState.Running || ClockService.State == TimerState.Paused;
+            activityText.Text = countdown ? ClockService.Format(ClockService.Remaining) : ClockService.FormatWatch(ClockService.Elapsed, false);
+            bool paused = countdown ? ClockService.State == TimerState.Paused : !ClockService.WatchRunning;
+            activityText.Opacity = paused ? 0.5 : 1;
+            activityText.ToolTip = (countdown ? "Timer" : "Stopwatch") + (paused ? " (paused)" : "") + ": open Clock";
+        }
+
+        /// <summary>Wakes just as the shown second changes, only while a timer or stopwatch is running.</summary>
+        void ScheduleActivityTick()
+        {
+            activityTick.Stop();
+            if (!timerShowing) return;
+            double ms;
+            if (ClockService.State == TimerState.Running) ms = ClockService.Remaining.TotalMilliseconds % 1000;
+            else if (ClockService.State != TimerState.Paused && ClockService.WatchRunning) ms = 1000 - ClockService.Elapsed.TotalMilliseconds % 1000;
+            else return; // paused: nothing changes
+            activityTick.Interval = TimeSpan.FromMilliseconds(Math.Max(20, ms + 15));
+            activityTick.Start();
+        }
+
+        /// <summary>Shows the line being sung in the idle notch, and wakes when the next one starts.</summary>
+        void UpdateLyricLine()
+        {
+            lyricLineTick.Stop();
+            if (!lyricsShowing || Lyrics.Lines == null) return;
+            TimeSpan pos = Media.CurrentPosition;
+            int i = Lyrics.LineAt(pos);
+            string text = i >= 0 && Lyrics.Lines[i].Text.Length > 0 ? Lyrics.Lines[i].Text : "\u266A";
+            lyricLine.MaxWidth = Math.Max(120, TargetWidth() - 2 * (MusicSize + 30));
+            if (lyricLine.Text != text)
+            {
+                lyricLine.Text = text;
+                lyricLine.ToolTip = text;
+                // A small rise as each line arrives.
+                if (!Ui.ReduceMotion) { lyricLineShift.Y = 5; Ui.Animate(lyricLineShift, TranslateTransform.YProperty, 0, 220); }
+            }
+            int next = i + 1;
+            if (next >= Lyrics.Lines.Count) return;
+            double ms = (Lyrics.Lines[next].At - pos).TotalMilliseconds - Lyrics.LeadMs + 15;
+            lyricLineTick.Interval = TimeSpan.FromMilliseconds(Math.Max(30, Math.Min(10000, ms)));
+            lyricLineTick.Start();
+        }
+
+        /// <summary>A new song started: briefly show its cover, title and artist (Settings > Live activities).</summary>
+        void CheckSongPeek()
+        {
+            string key = Media.HasSession && Media.Title.Length > 0 ? Media.Title + "|" + Media.Artist : "";
+            if (key == lastSongKey) { if (peekShowing) FillPeek(); return; } // e.g. the cover arrived
+            lastSongKey = key;
+            // Not for what's already playing when Notch starts.
+            if (key.Length == 0 || !songPeekOn || (DateTime.UtcNow - startedAt).TotalSeconds < 6) return;
+            if (state != State.Idle || hiddenForFullscreen) return;
+            if (alertTimer.IsEnabled && !peekShowing) return; // a reminder is showing: it wins
+            FillPeek();
+            alertBell.Visibility = Visibility.Collapsed;
+            alertPeek.Visibility = Visibility.Visible;
+            peekShowing = true;
+            alertTimer.Interval = PeekLength;
+            ShowAlertCore(false);
+        }
+
+        void FillPeek()
+        {
+            if (Media.Cover != null)
+            {
+                peekCover.Background = new ImageBrush(Media.Cover) { Stretch = Stretch.UniformToFill };
+                peekGlyph.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                peekCover.Background = Ui.Control;
+                peekGlyph.Visibility = Visibility.Visible;
+            }
+            peekTitle.Text = Media.Title;
+            peekArtist.Text = Media.Artist.Length > 0 ? "  \u00B7  " + Media.Artist : "";
+            peekTitle.MaxWidth = hoverWidth * 0.5;
+            peekArtist.MaxWidth = hoverWidth * 0.3;
         }
 
         /// <summary>
@@ -1034,6 +1202,19 @@ namespace Notch.UI
             alertText.Margin = new Thickness(8, 0, 0, 0);
             p.Children.Add(alertText);
             alertRow.Children.Add(p);
+            alertBell = p;
+
+            // The song-change peek: cover, title · artist.
+            alertPeek = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(16, 0, 16, 0), Visibility = Visibility.Collapsed };
+            peekGlyph = Ui.Glyph(Ui.GMusic, 11, Ui.TextFaint);
+            peekCover = new Border { Width = MusicSize, Height = MusicSize, CornerRadius = new CornerRadius(6), Background = Ui.Control, Child = peekGlyph, VerticalAlignment = VerticalAlignment.Center };
+            alertPeek.Children.Add(peekCover);
+            peekTitle = Ui.Label("", 13, Ui.Text, FontWeights.SemiBold);
+            peekTitle.Margin = new Thickness(10, 0, 0, 0);
+            alertPeek.Children.Add(peekTitle);
+            peekArtist = Ui.Label("", 13, Ui.TextSecondary);
+            alertPeek.Children.Add(peekArtist);
+            alertRow.Children.Add(alertPeek);
         }
 
         void UpdateClock()
@@ -1108,6 +1289,15 @@ namespace Notch.UI
         public void ShowAlert(string text, bool pulse)
         {
             alertText.Text = text;
+            alertBell.Visibility = Visibility.Visible;
+            alertPeek.Visibility = Visibility.Collapsed;
+            peekShowing = false;
+            alertTimer.Interval = AlertLength;
+            ShowAlertCore(pulse);
+        }
+
+        void ShowAlertCore(bool pulse)
+        {
             alertTimer.Stop();
             alertTimer.Start();
             UpdateRetract(false); // reminders drop the notch down even while it's hidden
@@ -1115,6 +1305,7 @@ namespace Notch.UI
             Ui.Animate(timeText, OpacityProperty, 0, FadeMs);
             Ui.Animate(hoverRow, OpacityProperty, 0, FadeMs);
             Ui.Animate(musicLayer, OpacityProperty, 0, FadeMs);
+            Ui.Animate(lyricLine, OpacityProperty, 0, FadeMs);
             Ui.Animate(alertRow, OpacityProperty, 1, FadeMs);
             if (pulse && !Ui.ReduceMotion)
             {
@@ -1130,6 +1321,7 @@ namespace Notch.UI
         void EndAlert()
         {
             alertTimer.Stop();
+            peekShowing = false;
             Ui.Animate(alertRow, OpacityProperty, 0, FadeMs);
             SetState(state); // restore the normal content for the current state
         }
