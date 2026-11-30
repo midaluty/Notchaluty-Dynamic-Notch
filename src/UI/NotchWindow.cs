@@ -302,7 +302,7 @@ namespace Notch.UI
             Lyrics.Changed += delegate { UpdateActivities(); };
             ClockService.Changed += delegate { UpdateActivities(); };
             activityTick.Tick += delegate { UpdateActivityText(); ScheduleActivityTick(); };
-            lyricLineTick.Tick += delegate { UpdateLyricLine(); };
+            lyricLineTick.Tick += delegate { UpdateActivities(); }; // a new line: may also start or end the lyrics (widen or shrink the notch)
             musicHideTimer.Tick += delegate { musicHideTimer.Stop(); UpdateMusic(true); };
             SourceInitialized += OnSourceInitialized;
             DpiChanged += delegate { if (!repositioning) Dispatcher.BeginInvoke(new Action(Reposition)); };
@@ -560,10 +560,15 @@ namespace Notch.UI
             if (state == State.Expanded) return PanelWidthFor(currentView);
             // Reminders widen the notch; the song-change peek keeps its normal size.
             if (state == State.Hover || (alertTimer.IsEnabled && !peekShowing)) return HoverTargetWidth;
-            double w = idleWidth + (SideSlots ? MusicIdleExtra : 0);
+            double w = IdleBaseWidth;
             // A lyric line needs room: as wide as the hover bar (the same each line, so it doesn't jump).
-            return lyricsShowing ? Math.Max(w, Math.Min(screenWidth - 2 * (EdgeMargin + Ear), hoverWidth)) : w;
+            // Not during the song-change peek: that keeps the normal size, and the notch widens for
+            // the lyrics once it ends.
+            return lyricsShowing && !peekShowing ? Math.Max(w, Math.Min(screenWidth - 2 * (EdgeMargin + Ear), hoverWidth)) : w;
         }
+
+        /// <summary>The idle notch's normal width (a little wider while music or a timer shows beside the time).</summary>
+        double IdleBaseWidth { get { return idleWidth + (SideSlots ? MusicIdleExtra : 0); } }
 
         // ================================================================ full-screen apps
 
@@ -1010,7 +1015,7 @@ namespace Notch.UI
             if (musicBars == null) return;
             bool countdown = ClockService.State == TimerState.Running || ClockService.State == TimerState.Paused;
             bool timer = timerInNotchOn && (countdown || ClockService.WatchRunning || ClockService.Elapsed > TimeSpan.Zero);
-            bool lyrics = idleLyricsOn && Lyrics.Enabled && Lyrics.Available && Lyrics.Synced && Media.Playing && showMusic;
+            bool lyrics = CurrentLyric() != null; // only while a line is being sung (not intros or long breaks)
             bool changed = timer != timerShowing || lyrics != lyricsShowing;
             timerShowing = timer;
             lyricsShowing = lyrics;
@@ -1050,15 +1055,36 @@ namespace Notch.UI
             activityTick.Start();
         }
 
+        /// <summary>Lyrics in the notch are on and the song has synced lyrics (whether or not a line is being sung).</summary>
+        bool LyricsCandidate
+        {
+            get { return idleLyricsOn && Lyrics.Enabled && Lyrics.Available && Lyrics.Synced && Lyrics.Lines != null && Media.Playing && showMusic; }
+        }
+
+        /// <summary>
+        /// The line being sung, or null when there isn't one: before the first line (an intro) or in
+        /// an instrumental break of 4 s or more. Then the notch keeps its normal size and shows the
+        /// time; it widens again when the singing starts. A short break shows a note instead.
+        /// </summary>
+        string CurrentLyric()
+        {
+            if (!LyricsCandidate) return null;
+            int i = Lyrics.LineAt(Media.CurrentPosition);
+            if (i < 0) return null;
+            if (Lyrics.Lines[i].Text.Length > 0) return Lyrics.Lines[i].Text;
+            bool longBreak = i + 1 >= Lyrics.Lines.Count || (Lyrics.Lines[i + 1].At - Lyrics.Lines[i].At).TotalSeconds >= 4;
+            return longBreak ? null : "\u266A";
+        }
+
         /// <summary>Shows the line being sung in the idle notch, and wakes when the next one starts.</summary>
         void UpdateLyricLine()
         {
             lyricLineTick.Stop();
-            if (!lyricsShowing || Lyrics.Lines == null) return;
+            if (!LyricsCandidate) return;
             TimeSpan pos = Media.CurrentPosition;
             int i = Lyrics.LineAt(pos);
-            string text = i >= 0 && Lyrics.Lines[i].Text.Length > 0 ? Lyrics.Lines[i].Text : "\u266A";
-            if (text != lyricShown) ShowLyricLine(text);
+            string text = CurrentLyric();
+            if (lyricsShowing && text != null && text != lyricShown) ShowLyricLine(text);
             int next = i + 1;
             if (next >= Lyrics.Lines.Count) return;
             double ms = (Lyrics.Lines[next].At - pos).TotalMilliseconds - Lyrics.LeadMs + 15;
@@ -1140,7 +1166,7 @@ namespace Notch.UI
             if (dash > 0) artist = artist.Substring(0, dash);
             peekArtist.Text = artist.Length > 0 ? "  \u00B7  " + artist : "";
             // Fit the notch's normal width: the title gets most of the room, the artist the rest.
-            double room = Math.Max(80, TargetWidth() - 2 * 16 - MusicSize - 10);
+            double room = Math.Max(80, IdleBaseWidth - 2 * 16 - MusicSize - 10);
             peekTitle.MaxWidth = room * (peekArtist.Text.Length > 0 ? 0.6 : 1);
             peekArtist.MaxWidth = room * 0.4;
         }
