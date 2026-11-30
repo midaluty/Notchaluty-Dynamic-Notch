@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Windows.Threading;
 
 namespace Notch.Services
 {
@@ -51,6 +52,71 @@ namespace Notch.Services
         {
             IAudioEndpointVolume v = Endpoint();
             if (v != null) v.SetMute(mute, ref context);
+        }
+
+        // ---------------------------------------------------------------- change notifications
+
+        /// <summary>
+        /// The volume or mute of the default output changed (by anything: keys, the mixer, an app).
+        /// Raised on the UI thread. Windows tells us (IAudioEndpointVolumeCallback), so nothing polls,
+        /// except a check every 15 s that the default output is still the same device.
+        /// </summary>
+        public static event EventHandler VolumeChanged;
+
+        static Dispatcher ui;
+        static IAudioEndpointVolume watched;
+        static VolumeCallback callback;
+        static IntPtr callbackPtr;
+        static string watchedId;
+
+        public static void Watch(Dispatcher dispatcher)
+        {
+            ui = dispatcher;
+            callback = new VolumeCallback();
+            callbackPtr = Marshal.GetComInterfaceForObject(callback, typeof(IAudioEndpointVolumeCallback));
+            Rewatch();
+            DispatcherTimer t = new DispatcherTimer(DispatcherPriority.Background, dispatcher) { Interval = TimeSpan.FromSeconds(15) };
+            t.Tick += delegate { Rewatch(); };
+            t.Start();
+        }
+
+        /// <summary>Follows the default output: when it changes (e.g. headphones), listen to the new one.</summary>
+        static void Rewatch()
+        {
+            try
+            {
+                IMMDeviceEnumerator e = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
+                IMMDevice device;
+                if (e.GetDefaultAudioEndpoint(0, 1, out device) != 0 || device == null) return;
+                string id;
+                if (device.GetId(out id) != 0 || id == watchedId) return;
+                if (watched != null) { try { watched.UnregisterControlChangeNotify(callbackPtr); } catch (Exception) { } }
+                watched = null;
+                Guid iid = typeof(IAudioEndpointVolume).GUID;
+                object o;
+                if (device.Activate(ref iid, 23, IntPtr.Zero, out o) != 0) return;
+                watched = (IAudioEndpointVolume)o;
+                watchedId = id;
+                watched.RegisterControlChangeNotify(callbackPtr);
+            }
+            catch (Exception) { }
+        }
+
+        static void RaiseVolumeChanged()
+        {
+            if (ui != null) ui.BeginInvoke(new Action(() => { if (VolumeChanged != null) VolumeChanged(null, EventArgs.Empty); }));
+        }
+
+        [ComVisible(true)]
+        sealed class VolumeCallback : IAudioEndpointVolumeCallback
+        {
+            public int OnNotify(IntPtr data) { RaiseVolumeChanged(); return 0; }
+        }
+
+        [ComImport, Guid("657804FA-D6AD-4496-8A60-352752AF4F89"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IAudioEndpointVolumeCallback
+        {
+            [PreserveSig] int OnNotify(IntPtr notifyData);
         }
 
         // ---------------------------------------------------------------- output level meter
@@ -115,6 +181,8 @@ namespace Notch.Services
         interface IMMDevice
         {
             [PreserveSig] int Activate(ref Guid iid, int clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object iface);
+            [PreserveSig] int OpenPropertyStore(int access, out IntPtr store);
+            [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
         }
 
         [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

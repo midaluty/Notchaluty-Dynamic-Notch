@@ -37,7 +37,7 @@ namespace Notch.UI
         Pressable restartPill;
         readonly Segmented idleSize = new Segmented("Small", "Medium", "Large");
         readonly Switch edge = new Switch(), floating = new Switch(), idleClock = new Switch(), lyrics = new Switch();
-        readonly Switch songPeek = new Switch(), idleLyrics = new Switch(), timerInNotch = new Switch();
+        readonly Switch songPeek = new Switch(), idleLyrics = new Switch(), timerInNotch = new Switch(), levelInNotch = new Switch();
         readonly Segmented lyricsTiming = new Segmented("\u22120.5 s", "0", "+0.5 s", "+1 s");
         static readonly int[] LyricsOffsets = { -500, 0, 500, 1000 };
         static readonly double[] IdleWidths = { 0.09, 0.125, 0.16 };
@@ -155,10 +155,14 @@ namespace Notch.UI
             p.Children.Add(Group("Live activities",
                 SettingRow("", "Song change", "Briefly shows the new song's cover and title", songPeek),
                 SettingRow("", "Lyrics in the notch", "The line being sung replaces the time (songs with synced lyrics)", idleLyrics),
-                SettingRow("", "Timer in the notch", "A running timer or stopwatch, where the audio bars sit", timerInNotch)));
-            TextBlock liveNote = Ui.Label("Lyrics and the timer keep the notch showing while Auto-hide is on.", 11, Ui.TextFaint);
-            liveNote.Margin = new Thickness(12, -4, 0, 12);
+                SettingRow("", "Timer in the notch", "A running timer or stopwatch, where the audio bars sit", timerInNotch),
+                SettingRow("", "Volume and brightness", "A level bar in the notch when they change", levelInNotch)));
+            TextBlock liveNote = Ui.Label("Lyrics and the timer keep the notch showing while Auto-hide is on. On the notch: scroll for volume, scroll sideways or with Shift to skip songs, double-click the cover to play or pause.", 11, Ui.TextFaint);
+            liveNote.TextWrapping = TextWrapping.Wrap;
+            liveNote.TextTrimming = TextTrimming.None;
+            liveNote.Margin = new Thickness(12, -4, 12, 12);
             p.Children.Add(liveNote);
+            levelInNotch.Changed += delegate { if (!loading) { Settings.Set("Notch", "LevelInNotch", levelInNotch.On ? "1" : "0"); host.ApplySettings(); } };
             songPeek.Changed += delegate { if (!loading) { Settings.Set("Notch", "SongPeek", songPeek.On ? "1" : "0"); host.ApplySettings(); } };
             idleLyrics.Changed += delegate { if (!loading) { Settings.Set("Notch", "IdleLyrics", idleLyrics.On ? "1" : "0"); host.ApplySettings(); } };
             timerInNotch.Changed += delegate { if (!loading) { Settings.Set("Notch", "TimerInNotch", timerInNotch.On ? "1" : "0"); host.ApplySettings(); } };
@@ -294,6 +298,7 @@ namespace Notch.UI
             songPeek.Set(Settings.GetBool("Notch", "SongPeek", true));
             idleLyrics.Set(Settings.GetBool("Notch", "IdleLyrics", false));
             timerInNotch.Set(Settings.GetBool("Notch", "TimerInNotch", true));
+            levelInNotch.Set(Settings.GetBool("Notch", "LevelInNotch", true));
             string[] slots = NotchWindow.HoverItems();
             for (int i = 0; i < 4; i++) ShowHoverSpot(i, slots[i]);
             musicCover.Set(Settings.GetBool("Notch", "MusicCover", true));

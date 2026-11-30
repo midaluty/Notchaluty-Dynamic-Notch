@@ -98,7 +98,19 @@ namespace Notch.UI
         string lyricShown = "";
         readonly DispatcherTimer activityTick = new DispatcherTimer();
         readonly DispatcherTimer lyricLineTick = new DispatcherTimer();
-        StackPanel alertBell, alertPeek;
+        StackPanel alertBell, alertPeek, alertLevel;
+        // The volume / brightness indicator (Settings > Live activities): icon, slim bar, percent.
+        bool levelShowing, levelReady;
+        TextBlock levelGlyph, levelText;
+        Border levelFill;
+        const double LevelBarWidth = 96;
+        static readonly TimeSpan LevelLength = TimeSpan.FromSeconds(1.6);
+        bool levelOn = true;
+        int lastVolume = -2;
+        bool lastMuted;
+        // Gestures: a single click on the cover or bars waits a moment in case it's a double-click.
+        readonly DispatcherTimer musicClickTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(260) };
+        DateTime lastSkip;
         Border peekCover;
         TextBlock peekGlyph, peekTitle, peekArtist;
         static readonly TimeSpan AlertLength = TimeSpan.FromSeconds(8), PeekLength = TimeSpan.FromSeconds(3.5);
@@ -318,6 +330,13 @@ namespace Notch.UI
             Media.Changed += delegate { UpdateMusic(false); if (playingText != null && state != State.Idle && Shows("playing")) UpdatePlayingText(); CheckSongPeek(); if (idleLyricsOn) Lyrics.Request(Dispatcher); UpdateActivities(); };
             Lyrics.Changed += delegate { UpdateActivities(); };
             ClockService.Changed += delegate { UpdateActivities(); };
+            Audio.VolumeChanged += delegate { OnVolumeChanged(); };
+            Brightness.Changed += v => ShowLevel(false, v, false);
+            // Gestures on the notch: scroll for volume; sideways (or Shift) to skip.
+            MouseWheelEventHandler wheel = (s, e) => { if (OnNotchWheel(e.Delta, (Keyboard.Modifiers & ModifierKeys.Shift) != 0)) e.Handled = true; };
+            shape.PreviewMouseWheel += wheel;
+            musicLayer.PreviewMouseWheel += wheel;
+            musicClickTimer.Tick += delegate { musicClickTimer.Stop(); OpenMusicTab(); };
             activityTick.Tick += delegate { UpdateActivityText(); ScheduleActivityTick(); };
             lyricLineTick.Tick += delegate { UpdateActivities(); }; // a new line: may also start or end the lyrics (widen or shrink the notch)
             musicHideTimer.Tick += delegate { musicHideTimer.Stop(); UpdateMusic(true); };
@@ -347,6 +366,7 @@ namespace Notch.UI
             musicBarsOn = Settings.GetBool("Notch", "MusicBars", true);
             musicTint = Settings.GetBool("Notch", "MusicBarsTint", false);
             songPeekOn = Settings.GetBool("Notch", "SongPeek", true);
+            levelOn = Settings.GetBool("Notch", "LevelInNotch", true);
             idleLyricsOn = Settings.GetBool("Notch", "IdleLyrics", false);
             timerInNotchOn = Settings.GetBool("Notch", "TimerInNotch", true);
             Lyrics.ReloadSetting();
@@ -438,6 +458,14 @@ namespace Notch.UI
             Reposition();
             SetupFullscreenHook();
             ClipboardHistory.Start(hwnd, Dispatcher); // recent copies for the Notes tab (memory only)
+            // Sideways scrolling (tilt wheels, touchpads) isn't a WPF event: catch it here.
+            HwndSource.FromHwnd(hwnd).AddHook(SidewaysScroll);
+            Audio.Watch(Dispatcher);
+            Brightness.Watch(Dispatcher);
+            // Don't show the volume indicator for the reading taken at start-up.
+            DispatcherTimer ready = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+            ready.Tick += delegate { ready.Stop(); levelReady = true; };
+            ready.Start();
         }
 
         /// <summary>The screen from settings: Monitor=Primary or a 1-based number. Falls back to the primary screen.</summary>
@@ -582,12 +610,12 @@ namespace Notch.UI
         {
             if (state == State.Expanded) return PanelWidthFor(currentView);
             // Reminders widen the notch; the song-change peek keeps its normal size.
-            if (state == State.Hover || (alertTimer.IsEnabled && !peekShowing)) return HoverTargetWidth;
+            if (state == State.Hover || (alertTimer.IsEnabled && !peekShowing && !levelShowing)) return HoverTargetWidth;
             double w = IdleBaseWidth;
             // A lyric line needs room: as wide as the hover bar (the same each line, so it doesn't jump).
             // Not during the song-change peek: that keeps the normal size, and the notch widens for
             // the lyrics once it ends.
-            return lyricsShowing && !peekShowing ? Math.Max(w, Math.Min(screenWidth - 2 * (EdgeMargin + Ear), hoverWidth)) : w;
+            return lyricsShowing && !peekShowing && !levelShowing ? Math.Max(w, Math.Min(screenWidth - 2 * (EdgeMargin + Ear), hoverWidth)) : w;
         }
 
         /// <summary>The idle notch's normal width (a little wider while music or a timer shows beside the time).</summary>
@@ -892,7 +920,13 @@ namespace Notch.UI
             activityText.SizeChanged += delegate { PlaceMusic(shape.Width, 0); };
             musicLayer.Children.Add(activityText);
 
-            MouseButtonEventHandler open = (s, e) => { e.Handled = true; OpenMusicTab(); };
+            // One click opens Music; a double-click plays or pauses (so a single click waits a moment).
+            MouseButtonEventHandler open = (s, e) =>
+            {
+                e.Handled = true;
+                if (musicClickTimer.IsEnabled) { musicClickTimer.Stop(); Media.PlayPause(); return; }
+                musicClickTimer.Start();
+            };
             musicCover.MouseLeftButtonUp += open;
             musicBars.MouseLeftButtonUp += open;
             musicLayer.MouseEnter += delegate { collapseTimer.Stop(); if (state == State.Idle) SetState(State.Hover); };
@@ -1152,6 +1186,77 @@ namespace Notch.UI
             shift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(fromY, toY, length) { BeginTime = begin, EasingFunction = ease, FillBehavior = FillBehavior.HoldEnd });
         }
 
+        // ================================================================ volume, brightness and gestures
+
+        void OnVolumeChanged()
+        {
+            bool muted;
+            int v = Audio.GetVolume(out muted);
+            if (v < 0 || (v == lastVolume && muted == lastMuted)) return; // e.g. another app's session, not the master
+            lastVolume = v;
+            lastMuted = muted;
+            ShowLevel(true, v, muted);
+        }
+
+        /// <summary>
+        /// The volume or brightness indicator, at the notch's normal size: icon, slim bar, percent.
+        /// Stays up while the level keeps changing. Not while the panel is open (it has its own sliders).
+        /// </summary>
+        void ShowLevel(bool volume, int percent, bool muted)
+        {
+            if (!levelOn || !levelReady || state == State.Expanded || hiddenForFullscreen) return;
+            if (alertTimer.IsEnabled && !peekShowing && !levelShowing) return; // a reminder is showing: it wins
+            levelGlyph.Text = !volume ? "\uE706" : muted || percent == 0 ? "\uE74F" : percent < 34 ? "\uE993" : percent < 67 ? "\uE994" : "\uE995";
+            levelText.Text = muted ? "Off" : percent + "%";
+            levelText.Foreground = muted ? Ui.TextSecondary : Ui.Text;
+            levelFill.Opacity = muted ? 0.35 : 1;
+            double w = LevelBarWidth * Math.Max(0, Math.Min(100, percent)) / 100.0;
+            if (levelShowing) Ui.Animate(levelFill, WidthProperty, w, 120); else levelFill.Width = w;
+            alertRow.ToolTip = (volume ? "Volume " : "Brightness ") + levelText.Text;
+            bool already = levelShowing && alertTimer.IsEnabled;
+            alertBell.Visibility = Visibility.Collapsed;
+            alertPeek.Visibility = Visibility.Collapsed;
+            alertLevel.Visibility = Visibility.Visible;
+            levelShowing = true;
+            peekShowing = false;
+            alertTimer.Interval = LevelLength;
+            if (already) { alertTimer.Stop(); alertTimer.Start(); return; } // just keep it up a little longer
+            ShowAlertCore(false);
+        }
+
+        /// <summary>Scroll on the notch: volume up or down; sideways or with Shift: next / previous song.</summary>
+        bool OnNotchWheel(int delta, bool sideways)
+        {
+            // With the panel open, only the notch's top row (the panel's own content scrolls).
+            if (state == State.Expanded && !topRow.IsMouseOver && !musicLayer.IsMouseOver) return false;
+            if (sideways) { Skip(delta < 0); return true; }
+            bool muted;
+            int v = Audio.GetVolume(out muted);
+            if (v < 0) return false;
+            int step = Math.Max(1, (int)Math.Round(Math.Abs(delta) / 120.0 * 2));
+            Audio.SetVolume(Math.Max(0, Math.Min(100, v + (delta > 0 ? step : -step))));
+            return true;
+        }
+
+        /// <summary>Next (or previous) song, at most every 0.7 s so one swipe doesn't skip several.</summary>
+        void Skip(bool next)
+        {
+            if (!Media.HasSession || (DateTime.UtcNow - lastSkip).TotalMilliseconds < 700) return;
+            lastSkip = DateTime.UtcNow;
+            if (next) Media.Next(); else Media.Previous();
+        }
+
+        IntPtr SidewaysScroll(IntPtr h, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            const int WM_MOUSEHWHEEL = 0x020E;
+            if (msg != WM_MOUSEHWHEEL || !(shape.IsMouseOver || musicLayer.IsMouseOver)) return IntPtr.Zero;
+            if (state == State.Expanded && !topRow.IsMouseOver && !musicLayer.IsMouseOver) return IntPtr.Zero;
+            int delta = (short)((wParam.ToInt64() >> 16) & 0xFFFF);
+            Skip(delta > 0); // tilt right / swipe left: next
+            handled = true;
+            return IntPtr.Zero;
+        }
+
         /// <summary>A new song started: briefly show its cover, title and artist (Settings > Live activities).</summary>
         void CheckSongPeek()
         {
@@ -1161,11 +1266,13 @@ namespace Notch.UI
             // Not for what's already playing when Notch starts.
             if (key.Length == 0 || !songPeekOn || (DateTime.UtcNow - startedAt).TotalSeconds < 6) return;
             if (state != State.Idle || hiddenForFullscreen) return;
-            if (alertTimer.IsEnabled && !peekShowing) return; // a reminder is showing: it wins
+            if (alertTimer.IsEnabled && !peekShowing && !levelShowing) return; // a reminder is showing: it wins
             FillPeek();
             alertBell.Visibility = Visibility.Collapsed;
             alertPeek.Visibility = Visibility.Visible;
+            alertLevel.Visibility = Visibility.Collapsed;
             peekShowing = true;
+            levelShowing = false;
             alertTimer.Interval = PeekLength;
             ShowAlertCore(false);
         }
@@ -1327,6 +1434,22 @@ namespace Notch.UI
             peekArtist = Ui.Label("", 13, Ui.TextSecondary);
             alertPeek.Children.Add(peekArtist);
             alertRow.Children.Add(alertPeek);
+
+            // The volume / brightness indicator.
+            alertLevel = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Visibility = Visibility.Collapsed };
+            levelGlyph = Ui.Glyph("\uE767", 13, Ui.Text);
+            levelGlyph.Width = 18;
+            alertLevel.Children.Add(levelGlyph);
+            Grid bar = new Grid { Width = LevelBarWidth, Height = 5, Margin = new Thickness(9, 0, 9, 0), VerticalAlignment = VerticalAlignment.Center };
+            bar.Children.Add(new Border { CornerRadius = new CornerRadius(2.5), Background = Ui.ControlHover });
+            levelFill = new Border { CornerRadius = new CornerRadius(2.5), Background = Ui.Text, HorizontalAlignment = HorizontalAlignment.Left, Width = 0 };
+            bar.Children.Add(levelFill);
+            alertLevel.Children.Add(bar);
+            levelText = Ui.Label("", 12.5, Ui.Text, FontWeights.SemiBold);
+            levelText.Width = 30;
+            levelText.TextAlignment = TextAlignment.Right;
+            alertLevel.Children.Add(levelText);
+            alertRow.Children.Add(alertLevel);
         }
 
         void UpdateClock()
@@ -1467,7 +1590,8 @@ namespace Notch.UI
             alertText.Text = text;
             alertBell.Visibility = Visibility.Visible;
             alertPeek.Visibility = Visibility.Collapsed;
-            peekShowing = false;
+            alertLevel.Visibility = Visibility.Collapsed;
+            peekShowing = levelShowing = false;
             alertTimer.Interval = AlertLength;
             ShowAlertCore(pulse);
         }
@@ -1497,7 +1621,7 @@ namespace Notch.UI
         void EndAlert()
         {
             alertTimer.Stop();
-            peekShowing = false;
+            peekShowing = levelShowing = false;
             Ui.Animate(alertRow, OpacityProperty, 0, FadeMs);
             SetState(state); // restore the normal content for the current state
         }

@@ -14,6 +14,33 @@ namespace Notch.Services
     public static class Brightness
     {
         static int pending = -1;      // latest value the user asked for
+        static ManagementEventWatcher watcher;
+
+        /// <summary>
+        /// The screen's brightness changed (keys, Windows' slider, Control Center): the new value, on
+        /// the UI thread. Only screens that report brightness to Windows (built-in laptop panels).
+        /// </summary>
+        public static event Action<int> Changed;
+
+        public static void Watch(System.Windows.Threading.Dispatcher ui)
+        {
+            Task.Run(() =>
+            {
+                try
+                {
+                    ManagementEventWatcher w = new ManagementEventWatcher(new ManagementScope(@"root\WMI"), new EventQuery("SELECT * FROM WmiMonitorBrightnessEvent"));
+                    w.EventArrived += (s, e) =>
+                    {
+                        int v;
+                        try { v = Convert.ToInt32(e.NewEvent["Brightness"]); } catch (Exception) { return; }
+                        ui.BeginInvoke(new Action(() => { if (Changed != null) Changed(v); }));
+                    };
+                    w.Start();
+                    watcher = w;
+                }
+                catch (Exception) { } // no brightness events on this PC (e.g. desktop monitors)
+            });
+        }
         static int worker;            // 1 while a background set is running
 
         /// <summary>0-100, or -1 if the display doesn't support it.</summary>
